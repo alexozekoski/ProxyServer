@@ -369,7 +369,7 @@ docker rm -f proxyserver          removes the container (the settings stay on th
   `/etc/letsencrypt`, which the image does not include.
 - **Signals:** `java` replaces the start shell (`exec`), so `docker stop`
   (SIGTERM) reaches the proxy and it stops gracefully.
-- The image runs as user `proxy` (uid 10001, not root) and has a
+- The image runs as user `proxyserver` (uid 10001, not root) and has a
   `HEALTHCHECK` on port 8080.
 
 ## Troubleshooting

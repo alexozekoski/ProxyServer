@@ -16,16 +16,17 @@ LABEL org.opencontainers.image.title="ProxyServer" \
 
 WORKDIR /app
 
-# Runs without root, with a fixed uid so a host folder can be given to it (chown 10001)
-RUN groupadd --system --gid 10001 proxy \
-    && useradd --system --uid 10001 --gid proxy --home-dir /app --shell /usr/sbin/nologin proxy \
+# Runs without root as "proxyserver" (the base image already has a "proxy" user, uid 13),
+# with a fixed uid so a host folder can be given to it (chown 10001)
+RUN groupadd --system --gid 10001 proxyserver \
+    && useradd --system --uid 10001 --gid proxyserver --home-dir /app --shell /usr/sbin/nologin proxyserver \
     && mkdir -p /app/config \
-    && chown proxy:proxy /app/config
+    && chown proxyserver:proxyserver /app/config
 
-COPY --chown=proxy:proxy dist/ProxyServer.jar /app/ProxyServer.jar
-COPY --chown=proxy:proxy docker/proxy.json /app/proxy.default.json
+COPY --chown=proxyserver:proxyserver dist/ProxyServer.jar /app/ProxyServer.jar
+COPY --chown=proxyserver:proxyserver docker/proxy.json /app/proxy.default.json
 
-USER proxy
+USER proxyserver
 
 # Settings folder: mount a host folder here
 VOLUME ["/app/config"]
