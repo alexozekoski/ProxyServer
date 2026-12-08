@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- You may freely edit this file. See commented blocks below for -->
+<!-- some examples of how to customize the build. -->
+<!-- (If you delete it and reopen the project it will be recreated.) -->
+<!-- By default, only the Clean and Build commands use this build script. -->
+<!-- Commands such as Run, Debug, and Test only use this build script if -->
+<!-- the Compile on Save feature is turned off for the project. -->
+<!-- You can turn off the Compile on Save (or Deploy on Save) setting -->
+<!-- in the project's Project Properties dialog box.-->
+<project name="ProxyServer" default="default" basedir=".">
+    <description>Builds, tests, and runs the project ProxyServer.</description>
+    <import file="nbproject/build-impl.xml"/>
+    <!--
+
+    There exist several targets which are by default empty and which can be 
+    used for execution of your tasks. These targets are usually executed 
+    before and after some main targets. They are: 
+
+      -pre-init:                 called before initialization of project properties
+      -post-init:                called after initialization of project properties
+      -pre-compile:              called before javac compilation
+      -post-compile:             called after javac compilation
+      -pre-compile-single:       called before javac compilation of single file
+      -post-compile-single:      called after javac compilation of single file
+      -pre-compile-test:         called before javac compilation of JUnit tests
+      -post-compile-test:        called after javac compilation of JUnit tests
+      -pre-compile-test-single:  called before javac compilation of single JUnit test
+      -post-compile-test-single: called after javac compilation of single JUunit test
+      -pre-jar:                  called before JAR building
+      -post-jar:                 called after JAR building
+      -post-clean:               called after cleaning build products
+
+    (Targets beginning with '-' are not intended to be called on their own.)
+
+    Example of inserting an obfuscator after compilation could look like this:
+
+        <target name="-post-compile">
+            <obfuscate>
+                <fileset dir="${build.classes.dir}"/>
+            </obfuscate>
+        </target>
+
+    For list of available properties check the imported 
+    nbproject/build-impl.xml file. 
+
+
+    Another way to customize the build is by overriding existing main targets.
+    The targets of interest are: 
+
+      -init-macrodef-javac:     defines macro for javac compilation
+      -init-macrodef-junit:     defines macro for junit execution
+      -init-macrodef-debug:     defines macro for class debugging
+      -init-macrodef-java:      defines macro for class execution
+      -do-jar:                  JAR building
+      run:                      execution of project 
+      -javadoc-build:           Javadoc generation
+      test-report:              JUnit report generation
+
+    An example of overriding the target for project execution could look like this:
+
+        <target name="run" depends="ProxyServer-impl.jar">
+            <exec dir="bin" executable="launcher.exe">
+                <arg file="${dist.jar}"/>
+            </exec>
+        </target>
+
+    Notice that the overridden target depends on the jar target and not only on 
+    the compile target as the regular run target does. Again, for a list of available 
+    properties which you can use, check the target you are overriding in the
+    nbproject/build-impl.xml file. 
+
+    -->
+    <!--
+    Clean and Build: a single compressed jar.
+    After NetBeans builds dist/ProxyServer.jar and copies the dependencies
+    to dist/lib (HttpServer.jar, Scheduler.jar, gson), this puts the project
+    classes and every jar of dist/lib into dist/ProxyServer.jar (compressed),
+    then removes dist/lib. Run it with: java -jar dist/ProxyServer.jar proxy.json
+    -->
+    <target name="-post-jar" depends="-proxyserver-single-jar,-proxyserver-dist-gitignore,-proxyserver-dist-config"/>
+
+    <target name="-proxyserver-single-jar">
+        <property name="proxyserver.libs.jar" location="${build.dir}/proxyserver-libs.jar"/>
+        <property name="proxyserver.single.jar" location="${build.dir}/proxyserver-single.jar"/>
+        <delete file="${proxyserver.libs.jar}" quiet="true"/>
+        <delete file="${proxyserver.single.jar}" quiet="true"/>
+        <!-- 1. the dependencies merged into one temporary jar -->
+        <jar destfile="${proxyserver.libs.jar}" compress="false" filesetmanifest="skip" duplicate="preserve">
+            <zipgroupfileset dir="${dist.dir}/lib" includes="*.jar" erroronmissingdir="false"/>
+        </jar>
+        <!-- 2. project classes + dependencies, compressed, without the dependencies' manifests and signatures -->
+        <jar destfile="${proxyserver.single.jar}" compress="true" filesetmanifest="skip" duplicate="preserve">
+            <fileset dir="${build.classes.dir}" excludes="${dist.archive.excludes}"/>
+            <zipfileset src="${proxyserver.libs.jar}"
+                        excludes="META-INF/MANIFEST.MF META-INF/*.SF META-INF/*.DSA META-INF/*.RSA META-INF/*.EC META-INF/INDEX.LIST module-info.class META-INF/versions/*/module-info.class"/>
+            <manifest>
+                <attribute name="Main-Class" value="${main.class}"/>
+                <attribute name="Implementation-Title" value="ProxyServer"/>
+            </manifest>
+        </jar>
+        <move file="${proxyserver.single.jar}" tofile="${dist.jar}" overwrite="true"/>
+        <delete file="${proxyserver.libs.jar}" quiet="true"/>
+        <delete dir="${dist.dir}/lib" quiet="true"/>
+        <delete file="${dist.dir}/README.TXT" quiet="true"/>
+        <echo level="info">Single compressed jar: ${dist.jar}</echo>
+        <echo level="info">Run: java -jar "${dist.jar}" proxy.json</echo>
+    </target>
+    <!--
+    Config of the server in dist: dist/proxy.json is the settings file the
+    proxy runs with on the server (java -jar ProxyServer.jar finds it next to
+    the jar). dist/.gitignore keeps it out of git: each server has its own,
+    with its passwords and backends. dist/proxy.json is created from the
+    template ./proxy.json only when it does not exist, so a config is never
+    overwritten by a build.
+    -->
+    <target name="-proxyserver-dist-gitignore">
+        <echo file="${dist.dir}/.gitignore" encoding="UTF-8" message="# Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.&#10;proxy.json&#10;"/>
+    </target>
+
+    <target name="-proxyserver-check-config">
+        <available file="${dist.dir}/proxy.json" property="proxyserver.config.exists"/>
+    </target>
+
+    <target name="-proxyserver-dist-config" depends="-proxyserver-check-config" unless="proxyserver.config.exists">
+        <copy file="proxy.json" tofile="${dist.dir}/proxy.json"/>
+        <echo level="info">Server config created from the template: ${dist.dir}/proxy.json (ignored by git)</echo>
+    </target>
+</project>

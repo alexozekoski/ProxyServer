@@ -1,0 +1,25 @@
+{
+  "port": 8080,
+  "apps": [
+    {
+      "name": "app",
+      "path": "/",
+      "backends": [
+        {"host": "host.docker.internal", "port": 3000}
+      ],
+      "balancer": "least_connections"
+    }
+  ],
+  "connect_timeout": 5000,
+  "read_timeout": 60000,
+  "idle_timeout": 60000,
+  "retries": 1,
+  "drain_timeout": 10000,
+  "watch_config": true,
+  "admin": {
+    "port": 9090,
+    "username": "admin",
+    "password": "change-me",
+    "allow": ["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  }
+}

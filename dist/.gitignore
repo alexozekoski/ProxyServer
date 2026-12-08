@@ -1,0 +1,2 @@
+# Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.
+proxy.json
