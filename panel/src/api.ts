@@ -237,13 +237,24 @@ export interface LogFile {
   current: boolean
 }
 
+export interface CleanupState {
+  last_run: number
+  interval: number
+  last_deleted: number
+  total_deleted: number
+  error: string | null
+  kinds: { prefix: string; folder: string; keep_days: number }[]
+}
+
 export interface LogFilesState {
   enabled: boolean
   folder: string
   keep_days: number
   lines_written: number
+  lines_dropped?: number
   error: string | null
   files: LogFile[]
+  cleanup?: CleanupState
 }
 
 export interface LogLines {
@@ -260,6 +271,7 @@ export type JsonObject = Record<string, any>
 
 export interface ConfigView {
   file: string
+  exists?: boolean
   config: JsonObject
 }
 
@@ -267,6 +279,122 @@ export interface SaveResult {
   saved: boolean
   warning: string | null
   config: JsonObject
+}
+
+export interface ServerInfo {
+  kind: 'http' | 'https'
+  port: number
+  address?: string
+  running: boolean
+  state: string | null
+  tls: boolean
+  tls_protocols?: string[]
+  tls_cipher_suites?: number
+  http2: boolean
+  keep_alive: boolean
+  virtual_thread: boolean
+  backlog: number
+  http_clients: number
+  websocket_clients: number
+  http2_connections: number
+  idle_connections: number
+  trusted_connections: number
+  queued_http_clients: number
+  tracked_ips: number
+  connections: number
+  total_http_clients: number
+  total_websocket_clients: number
+  total_rejected_connections: number
+  total_rejected_http_clients: number
+  total_queued_connections: number
+  total_queued_http_clients: number
+  total_write_timeouts: number
+  total_min_rate_closes: number
+  max_http_clients: number
+  max_websocket_clients: number
+  max_connections_per_ip: number
+  max_queued_connections_per_ip: number
+  max_queued_http_clients: number
+  max_header_length: number
+  max_body_length: number
+  header_timeout: number
+  body_timeout: number
+  keep_alive_timeout: number
+  max_keep_alive_requests: number
+  write_timeout: number
+  websocket_write_timeout: number
+  min_read_rate: number
+  min_write_rate: number
+  min_data_rate_grace_period: number
+  trusted_proxies: string[]
+  cpu_ms: number | null
+}
+
+export interface SystemInfo {
+  os: string
+  arch: string
+  cores: number
+  load_average: number
+  java: string
+  java_vendor: string
+  pid: number
+  host?: string
+  started_at: number
+  uptime_ms: number
+  cpu_system?: number
+  cpu_process?: number
+  cpu_time_ms?: number
+  memory?: { total: number; free: number; swap_total: number; swap_free: number }
+  java_memory: { heap_used: number; heap_committed: number; heap_max: number; non_heap_used: number }
+  gc: { name: string; count: number; time_ms: number }[]
+  disks: { path: string; total: number; free: number }[]
+}
+
+export interface ThreadSummary {
+  live: number
+  peak: number
+  daemon: number
+  started: number
+}
+
+export interface ServerOverview {
+  servers: ServerInfo[]
+  system: SystemInfo
+  threads: ThreadSummary
+}
+
+export interface ThreadItem {
+  id: number
+  name: string
+  state: string
+  daemon: boolean
+  priority: number
+  cpu_ms: number
+  blocked_count: number
+  waited_count: number
+  lock: string | null
+}
+
+export interface ThreadsPage {
+  page: number
+  size: number
+  total: number
+  cpu_time: boolean
+  states: Record<string, number>
+  summary: ThreadSummary
+  items: ThreadItem[]
+}
+
+export interface ThreadDetail extends ThreadItem {
+  user_ms: number
+  blocked_ms: number
+  waited_ms: number
+  in_native: boolean
+  suspended: boolean
+  lock_owner: string | null
+  lock_owner_id: number | null
+  stack: { class: string; method: string; file: string | null; line: number; native: boolean }[]
+  stack_cut: boolean
 }
 
 export class ApiError extends Error {
@@ -326,6 +454,10 @@ export const api = {
   requests: (params: { page: number; size: number; q?: string; status?: string; app?: string; method?: string }) =>
     call<RequestsPage>('GET', `/api/panel/requests${query(params)}`),
   connections: () => call<Connections>('GET', '/api/panel/connections'),
+  server: () => call<ServerOverview>('GET', '/api/panel/server'),
+  threads: (params: { page: number; size: number; q?: string; state?: string; sort?: string }) =>
+    call<ThreadsPage>('GET', `/api/panel/threads${query(params)}`),
+  thread: (id: number) => call<ThreadDetail>('GET', `/api/panel/threads/${id}`),
   schedulers: () => call<Schedulers>('GET', '/api/panel/schedulers'),
   scheduler: (id: number) => call<SchedulerDetail>('GET', `/api/panel/schedulers/${id}`),
   config: () => call<ConfigView>('GET', '/api/panel/config'),
@@ -333,5 +465,9 @@ export const api = {
   logFiles: () => call<LogFilesState>('GET', '/api/panel/log-files'),
   logLines: (name: string, page: number, size: number, q?: string) =>
     call<LogLines>('GET', `/api/panel/log-files/${encodeURIComponent(name)}${query({ page, size, q })}`),
-  logDownloadUrl: (name: string) => `/api/panel/log-files/${encodeURIComponent(name)}/download`
+  logDownloadUrl: (name: string) => `/api/panel/log-files/${encodeURIComponent(name)}/download`,
+  consoleFiles: () => call<LogFilesState>('GET', '/api/panel/console-files'),
+  consoleLines: (name: string, page: number, size: number, q?: string) =>
+    call<LogLines>('GET', `/api/panel/console-files/${encodeURIComponent(name)}${query({ page, size, q })}`),
+  consoleDownloadUrl: (name: string) => `/api/panel/console-files/${encodeURIComponent(name)}/download`
 }

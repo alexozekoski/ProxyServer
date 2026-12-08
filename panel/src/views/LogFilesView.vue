@@ -2,7 +2,17 @@
   <div class="stack">
     <p v-if="error" class="problem">{{ error }}</p>
 
-    <PanelCard title="Log files" subtitle="One file per day with every request, written by the log service">
+    <!-- the terminal of today, live -->
+    <PanelCard v-if="kind.live" title="Today" :subtitle="todayFile ? `${todayFile.name}, ${bytes(todayFile.size)}` : 'What the program prints, as it prints it'">
+      <LogViewer v-if="todayFile" :name="todayFile.name" :load="kind.lines" followable following height="52vh" :size="500" />
+      <EmptyState
+        v-else-if="state"
+        title="Nothing saved today yet"
+        :text="state.enabled ? 'The file of today appears with the next line the program prints.' : 'Turn on saving the terminal output below.'"
+      />
+    </PanelCard>
+
+    <PanelCard :title="kind.title" :subtitle="kind.subtitle">
       <template #actions>
         <span class="state" :class="{ on: state?.enabled }">{{ state?.enabled ? 'On' : 'Off' }}</span>
       </template>
@@ -10,7 +20,7 @@
       <form class="settings" @submit.prevent="askPassword">
         <label class="switch">
           <input v-model="form.enabled" type="checkbox" />
-          <span>Write log files</span>
+          <span>{{ kind.switchLabel }}</span>
         </label>
         <label class="field">
           <span>Keep files for</span>
@@ -18,7 +28,7 @@
             <input v-model.number="form.keep_days" class="input" type="number" min="0" step="1" />
             <span class="muted">days</span>
           </span>
-          <small class="muted">0 keeps them all. Older files are deleted once a day.</small>
+          <small class="muted">0 keeps them all. Default {{ kind.defaultDays }}.</small>
         </label>
         <label class="field grow">
           <span>Folder</span>
@@ -31,7 +41,17 @@
         </div>
       </form>
       <p v-if="state?.error" class="problem">Last error: {{ state.error }}</p>
-      <p v-if="state" class="muted small">{{ num(state.lines_written) }} lines written since the proxy started.</p>
+      <p v-if="state" class="muted small">
+        {{ num(state.lines_written) }} lines written since the start<template v-if="state.lines_dropped">, {{ num(state.lines_dropped) }} lost (the disk could not keep up)</template>.
+      </p>
+      <p v-if="cleanup" class="cleanup small">
+        <span class="dot" aria-hidden="true" />
+        <span>
+          The <strong>Log cleanup</strong> service deletes the files older than {{ state?.keep_days ? `${state.keep_days} days` : '… (off: 0 keeps them all)' }}.
+          It checks every {{ Math.round(cleanup.interval / 60000) }} minute{{ cleanup.interval === 60000 ? '' : 's' }}<template v-if="cleanup.last_run">; last cleanup at {{ clock(cleanup.last_run) }}, {{ cleanup.last_deleted }} file{{ cleanup.last_deleted === 1 ? '' : 's' }} deleted ({{ num(cleanup.total_deleted) }} since the start)</template>.
+          <span v-if="cleanup.error" class="problem">{{ cleanup.error }}</span>
+        </span>
+      </p>
     </PanelCard>
 
     <PanelCard title="Files" :subtitle="state ? `${state.files.length} files in ${state.folder}` : ''" flush>
@@ -42,6 +62,7 @@
               <th>File</th>
               <th class="num">Size</th>
               <th>Last written</th>
+              <th>Deleted on</th>
               <th />
             </tr>
           </thead>
@@ -53,34 +74,20 @@
               </td>
               <td class="num">{{ bytes(file.size) }}</td>
               <td class="muted">{{ dateTime(file.modified) }}</td>
+              <td class="muted small">{{ deletedOn(file.name) }}</td>
               <td class="num actions">
-                <button class="btn btn-quiet" @click="openFile(file.name)">View</button>
-                <a class="btn btn-quiet" :href="api.logDownloadUrl(file.name)" download>Download</a>
+                <button class="btn btn-quiet" type="button" @click="viewing = file.name">View</button>
+                <a class="btn btn-quiet" :href="kind.download(file.name)" download>Download</a>
               </td>
             </tr>
           </tbody>
         </table>
-        <EmptyState
-          v-else-if="state"
-          title="No log files"
-          :text="state.enabled ? 'The first file appears with the next request.' : 'Turn on log files above to start writing them.'"
-        />
+        <EmptyState v-else-if="state" title="No files yet" :text="state.enabled ? kind.emptyOn : kind.emptyOff" />
       </div>
     </PanelCard>
 
-    <SideDrawer :open="!!viewing" :title="viewing || ''" :subtitle="lines ? `${num(lines.total)} lines${lineSearch ? ' match' : ''}` : ''" width="min(1000px, 96vw)" @close="viewing = null">
-      <div class="viewer-tools">
-        <input v-model="lineSearch" class="input grow" type="search" placeholder="Show only lines that contain…" aria-label="Filter lines" />
-        <button class="btn" @click="loadLines">Refresh</button>
-      </div>
-      <p v-if="linesError" class="problem">{{ linesError }}</p>
-      <pre v-if="lines" class="lines"><code v-for="(line, i) in lines.lines" :key="i" :class="lineClass(line)">{{ line }}
-</code></pre>
-      <div v-if="lines && lines.pages > 1" class="viewer-pages">
-        <button class="btn" :disabled="lines.page >= lines.pages" @click="linePage = lines.page + 1">Older</button>
-        <span class="muted">Page {{ lines.page }} of {{ lines.pages }} (page 1 is the end of the file)</span>
-        <button class="btn" :disabled="lines.page <= 1" @click="linePage = lines.page - 1">Newer</button>
-      </div>
+    <SideDrawer :open="!!viewing" :title="viewing || ''" width="min(1000px, 96vw)" @close="viewing = null">
+      <LogViewer v-if="viewing" :name="viewing" :load="kind.lines" :followable="isToday(viewing)" />
     </SideDrawer>
 
     <PasswordDialog :open="confirming" :busy="saving" :error="saveError" @confirm="save" @cancel="confirming = false" />
@@ -88,27 +95,93 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
 import PasswordDialog from '@/components/ui/PasswordDialog.vue'
+import LogViewer from '@/components/ui/LogViewer.vue'
 import { api, LogFilesState, LogLines } from '@/api'
 import { usePolling } from '@/composables/usePolling'
-import { bytes, dateTime, num } from '@/format'
+import { bytes, clock, dateTime, num } from '@/format'
 
-const { data: state, error, refresh } = usePolling<LogFilesState>(() => api.logFiles(), 5000)
+interface Kind {
+  key: string
+  title: string
+  subtitle: string
+  switchLabel: string
+  defaultEnabled: boolean
+  defaultDays: number
+  live: boolean
+  emptyOn: string
+  emptyOff: string
+  state: () => Promise<LogFilesState>
+  lines: (name: string, page: number, size: number, q?: string) => Promise<LogLines>
+  download: (name: string) => string
+}
+
+const KINDS: Record<string, Kind> = {
+  requests: {
+    key: 'log_files',
+    title: 'Request log files',
+    subtitle: 'One file per day with every request, written by the log service',
+    switchLabel: 'Write request log files',
+    defaultEnabled: false,
+    defaultDays: 30,
+    live: false,
+    emptyOn: 'The first file appears with the next request.',
+    emptyOff: 'Turn on request log files above to start writing them.',
+    state: api.logFiles,
+    lines: api.logLines,
+    download: api.logDownloadUrl
+  },
+  console: {
+    key: 'console_files',
+    title: 'Saving the terminal',
+    subtitle: 'Everything the program prints (and its errors), one file per day',
+    switchLabel: 'Save the terminal output',
+    defaultEnabled: true,
+    defaultDays: 7,
+    live: true,
+    emptyOn: 'The first file appears with the next line the program prints.',
+    emptyOff: 'Turn on saving the terminal output above.',
+    state: api.consoleFiles,
+    lines: api.consoleLines,
+    download: api.consoleDownloadUrl
+  }
+}
+
+const props = withDefaults(defineProps<{ kind?: 'requests' | 'console' }>(), { kind: 'requests' })
+// the route gives the kind (the screen is created again for each route)
+const kind = computed<Kind>(() => KINDS[props.kind] || KINDS.requests)
+
+const { data: state, error, refresh } = usePolling<LogFilesState>(() => kind.value.state(), 5000)
+const cleanup = computed(() => state.value?.cleanup || null)
+const todayFile = computed(() => state.value?.files.find(f => f.current) || null)
+
+function isToday(name: string): boolean {
+  return todayFile.value?.name === name
+}
+
+/** The day the cleanup deletes a file: its day plus the days kept. */
+function deletedOn(name: string): string {
+  const days = state.value?.keep_days || 0
+  const match = /(\d{4})-(\d{2})-(\d{2})\.log$/.exec(name)
+  if (!days || !match) return 'Kept'
+  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days)
+  return day.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+}
 
 // the form starts from the settings and keeps what the user typed
-const form = reactive({ enabled: false, keep_days: 30, folder: 'logs' })
-const original = reactive({ enabled: false, keep_days: 30, folder: 'logs' })
+const form = reactive({ enabled: kind.value.defaultEnabled, keep_days: kind.value.defaultDays, folder: 'logs' })
+const original = reactive({ enabled: kind.value.defaultEnabled, keep_days: kind.value.defaultDays, folder: 'logs' })
 let loaded = false
 
 async function loadSettings() {
   const view = await api.config()
-  const section = view.config.log_files || {}
-  original.enabled = !!section.enabled
-  original.keep_days = typeof section.keep_days === 'number' ? section.keep_days : 30
+  const section = view.config[kind.value.key] || {}
+  original.enabled = typeof section.enabled === 'boolean' ? section.enabled : kind.value.defaultEnabled
+  original.keep_days = typeof section.keep_days === 'number' ? section.keep_days : kind.value.defaultDays
   original.folder = section.folder || 'logs'
   Object.assign(form, original)
   loaded = true
@@ -126,7 +199,6 @@ const saved = ref(false)
 
 function askPassword() {
   if (!Number.isInteger(form.keep_days) || form.keep_days < 0) {
-    saveError.value = null
     return
   }
   saveError.value = null
@@ -139,7 +211,8 @@ async function save(password: string) {
   try {
     const view = await api.config()
     const config = view.config
-    config.log_files = { ...(config.log_files || {}), enabled: form.enabled, keep_days: form.keep_days, folder: form.folder.trim() || 'logs' }
+    const key = kind.value.key
+    config[key] = { ...(config[key] || {}), enabled: form.enabled, keep_days: form.keep_days, folder: form.folder.trim() || 'logs' }
     await api.saveConfig(password, config)
     confirming.value = false
     saved.value = true
@@ -153,47 +226,7 @@ async function save(password: string) {
   }
 }
 
-// viewer
 const viewing = ref<string | null>(null)
-const lines = ref<LogLines | null>(null)
-const linesError = ref<string | null>(null)
-const linePage = ref(1)
-const lineSearch = ref('')
-
-async function loadLines() {
-  if (!viewing.value) return
-  try {
-    lines.value = await api.logLines(viewing.value, linePage.value, 300, lineSearch.value || undefined)
-    linesError.value = null
-  } catch (e) {
-    linesError.value = e instanceof Error ? e.message : String(e)
-  }
-}
-
-function openFile(name: string) {
-  viewing.value = name
-  linePage.value = 1
-  lineSearch.value = ''
-  lines.value = null
-  loadLines()
-}
-
-let searchTimer: number | undefined
-watch(lineSearch, () => {
-  window.clearTimeout(searchTimer)
-  searchTimer = window.setTimeout(() => {
-    linePage.value = 1
-    loadLines()
-  }, 300)
-})
-watch(linePage, () => loadLines())
-
-function lineClass(line: string): string {
-  const match = /" (\d{3}) /.exec(line)
-  if (!match) return ''
-  const code = Number(match[1])
-  return code >= 500 ? 's5' : code >= 400 ? 's4' : ''
-}
 </script>
 
 <style scoped>
@@ -277,6 +310,28 @@ function lineClass(line: string): string {
   font-size: var(--text-sm);
 }
 
+.cleanup {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.cleanup .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  transform: translateY(-1px);
+}
+
 .today {
   margin-left: 8px;
   font-size: 11px;
@@ -292,49 +347,5 @@ function lineClass(line: string): string {
   height: 30px;
   text-decoration: none;
   color: var(--ink);
-}
-
-.viewer-tools {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.viewer-tools .grow {
-  flex: 1;
-}
-
-.lines {
-  margin: 0;
-  padding: 12px 14px;
-  background: #0d1630;
-  color: #d8e1f2;
-  border-radius: 10px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  overflow-x: auto;
-  white-space: pre;
-}
-
-.lines code {
-  display: block;
-}
-
-.lines .s4 {
-  color: #f0b45a;
-}
-
-.lines .s5 {
-  color: #ff8a80;
-}
-
-.viewer-pages {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  font-size: var(--text-sm);
 }
 </style>

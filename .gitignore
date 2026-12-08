@@ -1,2 +1,6 @@
 /build/
 /nbproject/private/
+# local settings of the IDE runs (made by the panel): passwords, never committed
+/proxy.json
+# files the program writes when it runs from the IDE (terminal output, request logs)
+/logs/

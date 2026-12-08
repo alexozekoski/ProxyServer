@@ -51,6 +51,11 @@ const items = computed(() => {
       icon: `<path ${stroke} d="M8 7a4 4 0 1 0 0 8M16 9a4 4 0 1 1 0 8M8 11h8"/>`
     },
     {
+      to: '/server',
+      label: 'Server',
+      icon: `<rect ${stroke} x="4" y="4" width="16" height="7" rx="1.5"/><rect ${stroke} x="4" y="13" width="16" height="7" rx="1.5"/><path ${stroke} d="M8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5"/>`
+    },
+    {
       to: '/schedulers',
       label: 'Schedulers',
       icon: `<circle ${stroke} cx="12" cy="12" r="8"/><path ${stroke} d="M12 8v4l3 2"/>`
@@ -60,6 +65,11 @@ const items = computed(() => {
       label: 'Certificates',
       badge: expiring ? String(expiring) : '',
       icon: `<rect ${stroke} x="5" y="10" width="14" height="10" rx="2"/><path ${stroke} d="M8 10V7a4 4 0 0 1 8 0v3"/>`
+    },
+    {
+      to: '/terminal',
+      label: 'Terminal',
+      icon: `<rect ${stroke} x="3.5" y="5" width="17" height="14" rx="2"/><path ${stroke} d="m7.5 10 2.5 2-2.5 2M12.5 15h4"/>`
     },
     {
       to: '/log-files',

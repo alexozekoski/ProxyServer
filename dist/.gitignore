@@ -1,2 +1,4 @@
 # Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.
 proxy.json
+# Files the program writes when it runs from here (terminal output, request logs).
+logs/

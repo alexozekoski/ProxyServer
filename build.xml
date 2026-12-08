@@ -77,7 +77,7 @@
     classes and every jar of dist/lib into dist/ProxyServer.jar (compressed),
     then removes dist/lib. Run it with: java -jar dist/ProxyServer.jar proxy.json
     -->
-    <target name="-post-jar" depends="-proxyserver-single-jar,-proxyserver-dist-gitignore,-proxyserver-dist-config"/>
+    <target name="-post-jar" depends="-proxyserver-single-jar,-proxyserver-dist-gitignore,-proxyserver-dist-config,-proxyserver-panel"/>
 
     <target name="-proxyserver-single-jar">
         <property name="proxyserver.libs.jar" location="${build.dir}/proxyserver-libs.jar"/>
@@ -114,7 +114,7 @@
     overwritten by a build.
     -->
     <target name="-proxyserver-dist-gitignore">
-        <echo file="${dist.dir}/.gitignore" encoding="UTF-8" message="# Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.&#10;proxy.json&#10;"/>
+        <echo file="${dist.dir}/.gitignore" encoding="UTF-8" message="# Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.&#10;proxy.json&#10;# Files the program writes when it runs from here (terminal output, request logs).&#10;logs/&#10;"/>
     </target>
 
     <target name="-proxyserver-check-config">
@@ -122,7 +122,43 @@
     </target>
 
     <target name="-proxyserver-dist-config" depends="-proxyserver-check-config" unless="proxyserver.config.exists">
-        <copy file="proxy.json" tofile="${dist.dir}/proxy.json"/>
+        <copy file="proxy.example.json" tofile="${dist.dir}/proxy.json"/>
         <echo level="info">Server config created from the template: ${dist.dir}/proxy.json (ignored by git)</echo>
+    </target>
+    <!--
+    The panel (panel/, Vue CLI): npm run build when panel/node_modules exists
+    (skip it with -Dpanel.skip=true), then its build goes to dist/public, next
+    to the jar, where the proxy serves it. Without node_modules the last build
+    in panel/dist is used, if there is one.
+    -->
+    <target name="-proxyserver-panel-check">
+        <condition property="proxyserver.panel.npm">
+            <and>
+                <available file="panel/node_modules" type="dir"/>
+                <not><istrue value="${panel.skip}"/></not>
+            </and>
+        </condition>
+        <condition property="proxyserver.windows">
+            <os family="windows"/>
+        </condition>
+    </target>
+
+    <target name="-proxyserver-panel-npm" depends="-proxyserver-panel-check" if="proxyserver.panel.npm">
+        <exec dir="panel" executable="cmd" osfamily="windows" failonerror="true">
+            <arg value="/c"/>
+            <arg value="npm run build"/>
+        </exec>
+        <exec dir="panel" executable="npm" osfamily="unix" failonerror="true">
+            <arg value="run"/>
+            <arg value="build"/>
+        </exec>
+    </target>
+
+    <target name="-proxyserver-panel" depends="-proxyserver-panel-npm">
+        <delete dir="${dist.dir}/public" quiet="true"/>
+        <copy todir="${dist.dir}/public" failonerror="false">
+            <fileset dir="panel/dist" erroronmissingdir="false"/>
+        </copy>
+        <echo level="info">Panel: ${dist.dir}/public</echo>
     </target>
 </project>

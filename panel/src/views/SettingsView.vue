@@ -4,6 +4,9 @@
       <div>
         <span class="muted small">Settings file</span>
         <div class="mono path">{{ view?.file || '…' }}</div>
+        <div v-if="view && view.exists === false" class="small new-file">
+          Not created yet: only the panel is running. Edit the settings below, fill in admin.username and admin.password, and save to create it.
+        </div>
       </div>
       <div class="toolbar">
         <span v-if="notice" class="notice" :class="{ warn: noticeWarn }">{{ notice }}</span>
@@ -18,7 +21,13 @@
     <p v-if="loadError" class="problem">{{ loadError }}</p>
 
     <!-- editor -->
-    <PanelCard v-if="editing" title="Edit as JSON" subtitle="Passwords show as ******** and stay as they are unless you replace them. The admin user and password can only be changed in the file.">
+    <PanelCard
+      v-if="editing"
+      title="Edit as JSON"
+      :subtitle="view && view.exists === false
+        ? 'Example settings for the new file. admin.username and admin.password are the login of the panel from the next start.'
+        : 'Passwords show as ******** and stay as they are unless you replace them. The admin user and password can only be changed in the file.'"
+    >
       <div class="editor" :class="{ invalid: parseError }">
         <div ref="gutter" class="gutter" aria-hidden="true">
           <span v-for="n in lineCount" :key="n">{{ n }}</span>
@@ -312,7 +321,7 @@ async function save(password: string) {
     const result = await api.saveConfig(password, JSON.parse(text.value))
     confirming.value = false
     editing.value = false
-    view.value = { file: view.value?.file || '', config: result.config }
+    view.value = { file: view.value?.file || '', exists: true, config: result.config }
     noticeWarn.value = !!result.warning
     notice.value = result.warning || 'Saved and applied'
   } catch (e) {
@@ -330,6 +339,12 @@ async function save(password: string) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.new-file {
+  margin-top: 6px;
+  max-width: 60ch;
+  color: var(--ink-2);
 }
 
 .path {

@@ -5,7 +5,10 @@
       "name": "app",
       "path": "/",
       "backends": [
-        {"host": "127.0.0.1", "port": 3000}
+        {
+          "host": "127.0.0.1",
+          "port": 3000
+        }
       ],
       "balancer": "least_connections"
     }
@@ -17,9 +20,12 @@
   "drain_timeout": 10000,
   "watch_config": true,
   "admin": {
-    "port": 9090,
+    "host": "painel",
     "username": "admin",
     "password": "change-me",
-    "allow": ["127.0.0.1", "::1"]
+    "allow": [
+      "127.0.0.1",
+      "::1"
+    ]
   }
 }

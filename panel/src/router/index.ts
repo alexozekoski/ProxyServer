@@ -10,9 +10,11 @@ const routes: Array<RouteRecordRaw> = [
   { path: '/routes', name: 'routes', component: () => import('@/views/RoutesView.vue'), meta: { title: 'Routes' } },
   { path: '/requests', name: 'requests', component: () => import('@/views/RequestsView.vue'), meta: { title: 'Requests' } },
   { path: '/connections', name: 'connections', component: () => import('@/views/ConnectionsView.vue'), meta: { title: 'Connections' } },
+  { path: '/server', name: 'server', component: () => import('@/views/ServerView.vue'), meta: { title: 'Server' } },
   { path: '/schedulers', name: 'schedulers', component: () => import('@/views/SchedulersView.vue'), meta: { title: 'Schedulers' } },
   { path: '/certificates', name: 'certificates', component: () => import('@/views/CertificatesView.vue'), meta: { title: 'Certificates' } },
-  { path: '/log-files', name: 'log-files', component: () => import('@/views/LogFilesView.vue'), meta: { title: 'Log files' } },
+  { path: '/terminal', name: 'terminal', component: () => import('@/views/LogFilesView.vue'), props: { kind: 'console' }, meta: { title: 'Terminal' } },
+  { path: '/log-files', name: 'log-files', component: () => import('@/views/LogFilesView.vue'), props: { kind: 'requests' }, meta: { title: 'Log files' } },
   { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: 'Settings' } },
   { path: '/:pathMatch(.*)*', redirect: '/' }
 ]

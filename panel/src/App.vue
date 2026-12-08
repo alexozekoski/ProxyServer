@@ -1,7 +1,7 @@
 <template>
   <router-view v-if="route.meta.public" />
   <AppShell v-else>
-    <router-view />
+    <router-view :key="route.path" />
   </AppShell>
 </template>
 

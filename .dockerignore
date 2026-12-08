@@ -1,4 +1,5 @@
 # Only what the image needs goes to the Docker build context
 *
 !dist/ProxyServer.jar
+!dist/public/
 !docker/

@@ -1,13 +1,18 @@
 # ProxyServer: load-balancing reverse proxy (github.alexozekoski.http.proxyio.ProxyServer)
 #
 #   docker build -t proxyserver .
-#   docker run -d --name proxyserver --restart unless-stopped \
-#     -p 8080:8080 -p 9090:9090 -v <host folder>:/app/config proxyserver [settings file]
+#   docker run -d --name proxyserver --restart unless-stopped --network host \
+#     -v /etc/proxyserver:/app/config proxyserver [settings file]
+#
+# Host network: no -p. The proxy opens only the ports of its settings ("port", and
+# "https_port" when an app has ssl) and every other port of the host stays free for
+# other containers. It sees the real client IPs and reaches the services of the host
+# at 127.0.0.1. The panel answers on the same port, for the hosts of admin.host
+# (painel.<IP or domain>).
 #
 # The settings live outside the container: /app/config is a folder of the host
-# (Linux: /etc/proxyserver, Windows: C:\ProxyServer\config). When that folder
-# has no proxy.json, the default settings (docker/proxy.json) are copied there
-# on start, to be edited on the host. See README.md, section Docker.
+# (Linux: /etc/proxyserver). When that folder has no proxy.json, the default
+# settings (docker/proxy.json) are copied there on start. See README.md, Docker.
 
 FROM eclipse-temurin:25-jre
 
@@ -17,13 +22,25 @@ LABEL org.opencontainers.image.title="ProxyServer" \
 WORKDIR /app
 
 # Runs without root as "proxyserver" (the base image already has a "proxy" user, uid 13),
-# with a fixed uid so a host folder can be given to it (chown 10001)
+# with a fixed uid so a host folder can be given to it (chown 10001).
+# On the host network a user that is not root cannot open ports below 1024, so java
+# gets that one capability (cap_net_bind_service); a program with file capabilities
+# ignores its relative library path, so the JDK's lib folders go to ld.so.conf.
 RUN groupadd --system --gid 10001 proxyserver \
     && useradd --system --uid 10001 --gid proxyserver --home-dir /app --shell /usr/sbin/nologin proxyserver \
     && mkdir -p /app/config \
-    && chown proxyserver:proxyserver /app/config
+    && chown proxyserver:proxyserver /app/config \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libcap2-bin \
+    && setcap 'cap_net_bind_service=+ep' "$(readlink -f "$JAVA_HOME/bin/java")" \
+    && printf '%s\n' "$JAVA_HOME/lib" "$JAVA_HOME/lib/server" > /etc/ld.so.conf.d/java.conf \
+    && ldconfig \
+    && apt-get purge -y libcap2-bin \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --chown=proxyserver:proxyserver dist/ProxyServer.jar /app/ProxyServer.jar
+COPY --chown=proxyserver:proxyserver dist/public /app/public
 COPY --chown=proxyserver:proxyserver docker/proxy.json /app/proxy.default.json
 
 USER proxyserver
@@ -32,14 +49,15 @@ USER proxyserver
 VOLUME ["/app/config"]
 
 ENV PROXY_CONFIG=/app/config/proxy.json \
-    JAVA_OPTS="-XX:MaxRAMPercentage=75"
+    JAVA_OPTS="-XX:MaxRAMPercentage=75" \
+    HEALTH_PORT=80
 
-# 8080 = proxy (HTTP), 9090 = admin screens; HTTPS (https_port) only if an app has "ssl"
-EXPOSE 8080 9090
+# 80 = proxy and panel (documentation only: with --network host nothing is published)
+EXPOSE 80
 
-# Healthy while the proxy port accepts connections (change the port if you change "port")
+# Healthy while the proxy port accepts connections (HEALTH_PORT = "port" of the settings)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1
+    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${HEALTH_PORT}' || exit 1
 
 # Settings file: the argument of docker run (docker run ... proxyserver /app/config/other.json),
 # else $PROXY_CONFIG (-e PROXY_CONFIG=...), else /app/config/proxy.json. When it does not

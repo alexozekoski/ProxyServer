@@ -1,16 +1,23 @@
-# ProxyServer
+<p align="center"><img src="logo/star-logo.svg" alt="Star" height="64"></p>
 
-Executable of the **load-balancing reverse proxy** of the
-[HttpServer](../HttpServer) project
+# Star (ProxyServer)
+
+**Star** is a load-balancing reverse proxy with a web panel. The proxy itself
+comes from the [HttpServer](../HttpServer) project
 (`github.alexozekoski.http.proxyio.ProxyServer`). This project does not
-reimplement the proxy: it reads a JSON settings file, starts the proxy of the
-dependency and stops it gracefully when the process ends. All the logic (apps,
-backends, balancers, HTTPS/certbot, health check, admin screens, WebSocket,
-HTTP/2) comes from HttpServer.
+reimplement it: it reads a JSON settings file, starts the proxy of the
+dependency, adds the **Star panel** (charts, requests, connections, schedulers,
+log files, settings) and stops everything gracefully when the process ends.
+
+The apps, backends, balancers, static sites, HTTPS/certbot, health check,
+WebSocket and HTTP/2 all come from HttpServer. The panel, the daily log files and the packaging
+(single jar, Docker image) live here.
 
 ```
 java -jar dist/ProxyServer.jar          (uses dist/proxy.json, the server's config)
 ```
+
+Panel: `http://painel.<server IP or domain>/`, on the same port as the proxy.
 
 ---
 
@@ -21,7 +28,11 @@ java -jar dist/ProxyServer.jar          (uses dist/proxy.json, the server's conf
 - [Build (Clean and Build)](#build-clean-and-build)
 - [Running](#running)
 - [Settings (`proxy.json`)](#settings-proxyjson)
-- [Admin screens](#admin-screens)
+- [Static sites](#static-sites)
+- [The Star panel](#the-star-panel)
+- [Log files and the terminal](#log-files-and-the-terminal)
+- [Developing the panel](#developing-the-panel)
+- [Brand](#brand)
 - [Deploying to a server (git)](#deploying-to-a-server-git)
 - [Docker](#docker)
 - [Troubleshooting](#troubleshooting)
@@ -32,17 +43,22 @@ java -jar dist/ProxyServer.jar          (uses dist/proxy.json, the server's conf
 
 ```
 ProxyServer/
-├── src/proxyserver/ProxyServer.java   main: reads the JSON and starts proxyio.ProxyServer
-├── proxy.json                         settings template (copied to dist/proxy.json)
+├── src/proxyserver/ProxyServer.java   main: reads the JSON, starts proxyio.ProxyServer and the panel
+├── src/proxyserver/panel/             panel back end: API, request history, log files, settings
+├── panel/                             panel front end (Vue 3 + TypeScript, Vue CLI, Chart.js)
+├── logo/                              Star logo (SVG)
+├── proxy.example.json                 settings template (copied to dist/proxy.json)
 ├── docker/proxy.json                  default settings of the Docker image
-├── Dockerfile                         image of the proxy (uses dist/ProxyServer.jar)
-├── .dockerignore                      sends only the jar and docker/ to the image build
-├── build.xml                          NetBeans build + -post-jar target (single jar)
+├── Dockerfile                         image of the proxy (uses dist/ProxyServer.jar and dist/public)
+├── .dockerignore                      sends only the jar, the panel and docker/ to the image build
+├── build.xml                          NetBeans build + -post-jar targets (single jar, panel)
 ├── nbproject/                         NetBeans project (Ant)
 └── dist/                              made by Clean and Build, committed to git
     ├── ProxyServer.jar                single jar with every dependency inside
+    ├── public/                        the built panel (HTML, JS, CSS, fonts)
     ├── proxy.json                     the server's settings (not in git)
-    └── .gitignore                     ignores dist/proxy.json
+    ├── logs/                          terminal and request files, when run from here (not in git)
+    └── .gitignore                     ignores dist/proxy.json and dist/logs
 ```
 
 ## Dependencies
@@ -52,9 +68,9 @@ same parent folder:
 
 | Dependency | From | Used for |
 |---|---|---|
-| `HttpServer.jar` | `../HttpServer` (NetBeans project) | the proxy (`proxyio`), the HTTP `Server`, the admin screens |
-| `Scheduler.jar` | `../Scheduler` (NetBeans project) | threads/scheduler used by HttpServer (`ProxyIo.IO_SCHEDULER`) |
-| `gson-2.15.0.jar` | `../HttpServer/lib` | reading the JSON settings |
+| `HttpServer.jar` | `../HttpServer` (NetBeans project) | the proxy (`proxyio`), the HTTP `Server`, the panel login and API |
+| `Scheduler.jar` | `../Scheduler` (NetBeans project) | threads/scheduler used by HttpServer, the log file service, the Schedulers screen |
+| `gson-2.15.0.jar` | `../HttpServer/lib` | reading and writing the JSON settings |
 
 ```
 projects/
@@ -67,6 +83,9 @@ gson is listed in `nbproject/project.properties`
 (`file.reference.gson-2.15.0.jar=${project.HttpServer}/lib/gson-2.15.0.jar`)
 so it goes into the build: HttpServer needs it at runtime.
 
+The panel needs **Node.js** (with npm) on the machine that builds. Run
+`npm install` once in the `panel` folder.
+
 ## Build (Clean and Build)
 
 In NetBeans, right-click the project → **Clean and Build**.
@@ -78,24 +97,29 @@ In NetBeans, right-click the project → **Clean and Build**.
    compressed jar** (`jar.compress=true`): the project classes + HttpServer +
    Scheduler + gson inside `dist/ProxyServer.jar`, without the dependencies'
    manifests and signatures. Then it deletes `dist/lib` and `dist/README.TXT`.
-4. On every build it writes `dist/.gitignore` (ignores `proxy.json`), and it
-   creates `dist/proxy.json` from the template `./proxy.json` **only when it
+4. On every build it writes `dist/.gitignore` (ignores `proxy.json` and `logs/`), and it
+   creates `dist/proxy.json` from the template `./proxy.example.json` **only when it
    does not exist yet**. A build never overwrites a settings file you already
    edited.
+5. It builds the panel: when `panel/node_modules` exists it runs
+   `npm run build` in `panel`, then it copies `panel/dist` to `dist/public`.
+   Without `node_modules` it copies the last `panel/dist` that was built. To
+   skip npm, build with `-Dpanel.skip=true`.
 
 Result:
 
 ```
 dist/
-├── ProxyServer.jar   (~800 KB, runs on any machine with Java, no lib folder)
+├── ProxyServer.jar   (~900 KB, runs on any machine with Java, no lib folder)
+├── public/           the panel
 ├── proxy.json        settings the proxy runs with on the server (ignored by git)
 └── .gitignore
 ```
 
 > NetBeans **Clean** deletes the whole `dist` folder, including your local
-> `dist/proxy.json`; the build that follows creates `dist/.gitignore` and
-> `dist/proxy.json` (from the template) again. This does not happen on the
-> server, because there is no build there, only `git pull`.
+> `dist/proxy.json`. The build that follows creates `dist/.gitignore`,
+> `dist/public` and `dist/proxy.json` (from the template) again. This does not
+> happen on the server, because there is no build there, only `git pull`.
 
 From the command line (with Ant and the NetBeans properties set up):
 
@@ -117,14 +141,36 @@ java -jar dist/ProxyServer.jar --help
 
 Without an argument it uses the `proxy.json` **next to the jar**
 (`dist/proxy.json`), whatever the current folder is. If there is none, it uses
-the `proxy.json` of the current folder.
+the `proxy.json` of the current folder. The panel files come from the `public`
+folder next to the jar (else `dist/public` or `panel/dist` of the current
+folder).
 
-On start it prints the ports and the apps:
+**Without any settings file** (no argument, no `proxy.json` next to the jar or
+in the current folder) only the panel runs, on port 9000, with the login
+`admin` / `admin`. It answers only this machine (`127.0.0.1` and `::1`):
+
+```
+No settings file: running only the panel.
+  Panel: http://localhost:9000/  (only from this machine)
+  Login: admin / admin
+  Settings > Edit settings creates C:\...\ProxyServer\proxy.json;
+  restart afterwards to run the proxy with it.
+```
+
+In **Settings → Edit settings** the editor starts from example settings; fill
+in `admin.username` and `admin.password` (the login of the new file; saving
+asks for `admin` this time) and save: the file is created
+(next to the jar, or in the current folder) and the next start runs the proxy
+with it. The project's root `proxy.json` is in `.gitignore`, so settings made
+this way are never committed.
+
+On start it prints the ports, the panel address and the apps:
 
 ```
 Proxy started with C:\...\ProxyServer\dist\proxy.json
   HTTP:  port 8080
-  Admin: http://127.0.0.1:9090/
+  Panel: http://painel.<this server's IP or domain>:8080/
+         on this machine: http://painel.localhost:8080/
   App app: any host / -> http://127.0.0.1:3000 (least_connections)
 Press Ctrl+C to stop.
 127.0.0.1 "GET /index.html" 200 15 17ms app -> 127.0.0.1:3000
@@ -132,15 +178,21 @@ Press Ctrl+C to stop.
 
 - Each request writes one log line (client, method and path, status, bytes,
   time, app and backend).
+- What is printed is also saved to daily files (`logs/console-<day>.log`,
+  kept 7 days), see [Log files and the terminal](#log-files-and-the-terminal).
 - **Ctrl+C** (or SIGTERM / `docker stop`) stops the proxy gracefully: no new
   connections, and it waits up to `drain_timeout` for the requests in progress.
+  The log file is flushed and closed.
 - A missing settings file or invalid JSON prints an error and exits with code `1`.
-- From the IDE: **Run** (F6) runs the classes in `build/` (not the jar), so it
-  uses the `proxy.json` of the project folder.
+- From the IDE: **Run** (F6) runs the classes in `build/` (not the jar), in
+  the project folder: it uses the `proxy.json` of that folder when there is one
+  (the template is `proxy.example.json`, so there is none at first) and runs
+  only the panel on port 9000 otherwise, with the panel of `panel/dist`.
 
 ## Settings (`proxy.json`)
 
-The included template (all the traffic of port 8080 goes to `127.0.0.1:3000`):
+The included template, `proxy.example.json` (all the traffic of port 8080 goes
+to `127.0.0.1:3000`, the panel answers on `painel.*`):
 
 ```json
 {
@@ -154,7 +206,7 @@ The included template (all the traffic of port 8080 goes to `127.0.0.1:3000`):
     }
   ],
   "watch_config": true,
-  "admin": {"port": 9090, "username": "admin", "password": "change-me", "allow": ["127.0.0.1", "::1"]}
+  "admin": {"host": "painel", "username": "admin", "password": "change-me", "allow": ["127.0.0.1", "::1"]}
 }
 ```
 
@@ -162,7 +214,7 @@ Main keys (times in milliseconds; a missing key keeps the default):
 
 | Key | Default | Description |
 |---|---|---|
-| `port` | `8080` | HTTP port of the proxy |
+| `port` | `8080` | HTTP port of the proxy (and of the panel) |
 | `https_port` | `443` | HTTPS port, opened only when an app has `ssl` |
 | `apps` | — | list of apps; the first that matches domain + path takes the request |
 | `apps[].domains` | any host | exact names or `*.example.com` |
@@ -171,13 +223,22 @@ Main keys (times in milliseconds; a missing key keeps the default):
 | `apps[].balancer` | `least_connections` | `round_robin`, `weighted_round_robin`, `ip_hash` |
 | `apps[].sticky_cookie` | — | cookie that keeps a client on the same backend |
 | `apps[].ssl` | — | `true` (certbot) or `{"key_store": "...", "password": "..."}` |
-| `apps[].strip_prefix` / `rewrite_prefix` | `false` / — | rewrites the path sent to the backend |
+| `apps[].strip_prefix` / `rewrite_prefix` | `false` / — | rewrites the path sent to the backend (or looked up in the folder) |
+| `apps[].folder` | — | serves the files of this folder instead of `backends`, see [Static sites](#static-sites) |
+| `apps[].index` / `fallback` | `index.html` / — | file of a folder; file for paths without a file (single-page apps) |
+| `apps[].cache` | — | `{"max_age", "html_max_age", "immutable", "memory"}`: cache of the files of a folder |
 | `connect_timeout` / `read_timeout` / `idle_timeout` | `5000` / `60000` / `60000` | time limits with the backend |
 | `retries` | `1` | retries on another backend (only idempotent methods without a body) |
 | `health_check` | off | `{"path": "/health", "interval": 5000, ...}` |
 | `watch_config` | `false` | applies changes of the file without a restart (ports need a restart) |
 | `drain_timeout` | `10000` | wait for the requests in progress when stopping |
-| `admin` | off | monitoring screens (see below) |
+| `admin.host` | off | first label of the panel address: `painel` → `painel.<IP or domain>` |
+| `admin.username` / `admin.password` | — | panel login (both are needed to sign in) |
+| `admin.allow` | `[]` | addresses or ranges (`10.0.0.0/8`) that may open the panel; empty = any address |
+| `admin.session_timeout` | `43200000` (12 h) | how long a login lasts |
+| `admin.port` | off | optional: also serves the panel on a port of its own |
+| `log_files` | off | `{"enabled": true, "folder": "logs", "keep_days": 30}`: daily files of the requests, see [Log files and the terminal](#log-files-and-the-terminal) |
+| `console_files` | on | `{"enabled": true, "folder": "logs", "keep_days": 7}`: daily files of the terminal output |
 
 Example with two apps, balancing and HTTPS:
 
@@ -192,7 +253,8 @@ Example with two apps, balancing and HTTPS:
      "balancer": "round_robin"},
     {"name": "site", "domains": ["example.com", "www.example.com"], "ssl": true,
      "backends": [{"host": "10.0.0.20", "port": 8080}]}
-  ]
+  ],
+  "admin": {"host": "painel", "username": "admin", "password": "a long password", "allow": ["203.0.113.7"]}
 }
 ```
 
@@ -200,20 +262,297 @@ The full reference (every key, HTTPS, certbot, health check, WebSocket,
 HTTP/2, trusted connections) is in the HttpServer README, section
 *Load-balancing proxy*, and in the Javadoc of `ProxyConfig` and `ProxyApp`.
 
-## Admin screens
+## Static sites
 
-With `admin.port` the proxy opens a second server with monitoring screens
-(apps, backends and their load, certificates, recent requests, settings):
+An app can serve a folder of files (HTML, CSS, JavaScript, images) instead of
+passing the requests to backends. Put `folder` in place of `backends`; the
+domains, path, `ssl` and headers work as in any other app.
 
-- Open `http://127.0.0.1:9090/` and sign in with `admin.username` / `admin.password`.
+```json
+{"name": "site", "domains": ["example.com", "www.example.com"], "folder": "sites/example"}
+```
+
+A relative folder is relative to the settings file: with
+`dist/proxy.json` it is `dist/sites/example`, and in Docker
+`/app/config/sites/example`, which is `/etc/proxyserver/sites/example` on the
+host. An absolute path works too.
+
+| Key | Default | Description |
+|---|---|---|
+| `folder` | — | folder of the files |
+| `index` | `index.html` | file served for `/` and for any folder (`/docs/`) |
+| `fallback` | off | file served (with `200`) when a path has no file and no extension |
+| `cache.max_age` | `0` | ms browsers keep a file that is not HTML without asking; `0` = they ask every time |
+| `cache.html_max_age` | `0` | the same for `.html` files |
+| `cache.immutable` | `false` | browsers do not even check the files that are not HTML while `max_age` lasts |
+| `cache.memory` | `0` | ms the files read stay in the proxy's memory; `0` = read from disk on every request |
+
+### A Vue, React or Angular app
+
+Build it (`npm run build`), copy the build folder to the server and point an
+app to it:
+
+```json
+{
+  "name": "shop",
+  "domains": ["shop.example.com"],
+  "folder": "/var/www/shop",
+  "fallback": "index.html",
+  "cache": {"max_age": 31536000000, "html_max_age": 0, "immutable": true, "memory": 600000}
+}
+```
+
+- `fallback` sends `index.html` for the routes of the app (`/products/12`), so
+  reloading the page or opening a link does not give `404`. Paths with an
+  extension that do not exist (`/js/old.js`) still get `404`.
+- The build tools put a hash in the file names (`app.3f9a1c.js`), so those files
+  can stay a year in the browser (`max_age` + `immutable`). `index.html` is
+  checked on every visit (`html_max_age: 0`), so a new deploy shows up at once.
+- `memory` keeps the files in RAM for 10 minutes. The proxy still checks the
+  date of each file on every request, so a new deploy is served at once.
+
+### A site under a path of a domain
+
+```json
+{"name": "docs", "domains": ["example.com"], "path": "/docs", "strip_prefix": true, "folder": "/var/www/docs"},
+{"name": "api",  "domains": ["example.com"], "backends": [{"host": "127.0.0.1", "port": 3000}]}
+```
+
+`/docs/guide.html` is `/var/www/docs/guide.html`. Without `strip_prefix` it
+would be `/var/www/docs/docs/guide.html`: the file is the path a backend would
+receive. `/docs` without the final `/` is redirected to `/docs/`. The app with
+the path comes first, so the rest of `example.com` goes to the API.
+
+### How the files are sent
+
+- **Type and compression:** the `Content-Type` comes from the extension. HTML,
+  CSS, JavaScript, JSON and SVG are compressed (gzip) when the browser accepts
+  it, and videos and other media answer `Range` (seeking, resumed downloads).
+- **Revalidation:** every file has `ETag` and `Last-Modified`. A browser that
+  already has the file asks with `If-None-Match` / `If-Modified-Since`, and gets
+  `304` without the body while the file did not change.
+- **Cache headers:** `Cache-Control: public, max-age=...` and `Expires` with
+  `max_age`, `no-cache` without it. `set_response_headers` comes last, so it can
+  replace `Cache-Control` or add `X-Frame-Options`,
+  `Content-Security-Policy`...
+- **Memory:** files up to 1 MB each, at most 64 MB for the whole proxy, the
+  least used leave first.
+- **Never served:** paths outside the folder (`..`, links that point outside)
+  and hidden files and folders (`.git`, `.env`), except `.well-known`. They get
+  `404`, never the fallback, so deploying with `git pull` into the folder does
+  not expose `.git`.
+- **Methods:** `GET` and `HEAD`; `OPTIONS` gets the allowed methods; anything
+  else `405`.
+- **Checked on start and on every reload:** the folder must exist, and an app
+  cannot have both `folder` and `backends`.
+
+In the panel, **Routes** shows the folder and the cache of these apps, and the
+requests, charts and log files count them like any other app (without a
+backend). A missing file shows as `404` with `no such file`.
+
+## The Star panel
+
+### Opening it
+
+The panel shares the proxy's port. Every request whose host starts with
+`admin.host` followed by a dot (`painel.example.com`, `painel.localhost`) goes
+to the panel. Every other host goes to the apps as usual. Nothing else
+listens, so no extra port has to be opened.
+
+| Where | Address |
+|---|---|
+| On the machine running the proxy | `http://painel.localhost:8080/` (`*.localhost` always points to the machine itself) |
+| Server with a domain | `http://painel.example.com/`. Create a DNS record for `painel.example.com` (or `*.example.com`) pointing to the server |
+| Server with only an IP | `http://painel.203.0.113.10.nip.io/`. A name such as `painel.203.0.113.10` does not resolve by itself, so use a wildcard DNS service (`nip.io`, `sslip.io`) or a line in your hosts file: `203.0.113.10 painel.myserver` |
+
+Do not give an app a domain that starts with the panel prefix: the panel
+answers first.
+
+### Signing in
+
+- The user, password and allowed addresses are in the `admin` block of the
+  settings file. The panel never shows the user or the password.
+- `admin.allow` is checked before the login: an address that is not on the
+  list gets `403`, even with the right password. An empty list allows any
+  address.
+- After 5 wrong logins an address waits 5 minutes.
+- The login is a cookie (`HttpOnly`, `SameSite=Strict`) whose session lives
+  only in the proxy's memory: nothing is stored in the browser beyond the
+  cookie, and **restarting the proxy signs everyone out**.
 - **Change the `change-me` password** before using it outside your machine.
-- `admin.allow` limits the addresses that may open the screens (empty list = anyone).
-- The admin server is plain HTTP: keep it on a private network or behind a tunnel.
-- The API: `GET /api/status`, `GET /api/exchanges`, `GET /api/config`.
+- The panel uses the proxy's port. On plain HTTP the password crosses the
+  network unencrypted, so keep `admin.allow` short, or reach the panel through a
+  VPN or a tunnel.
+
+### Screens
+
+| Screen | What it shows |
+|---|---|
+| Home | requests per minute by status class, response time (average and 95th percentile) and the busiest apps, for the last hour, 6 hours or 24 hours |
+| Routes | each app: its domains, path, backends and balancer, or its folder and cache |
+| Requests | the last 10,000 requests, with pagination and filters (text, status class, app, method) and the details of each one |
+| Connections | open connections split into HTTP, HTTP/2 and WebSocket, plus the last 500 closed ones, with filters |
+| Server | the HTTP and HTTPS ports: open connections (HTTP, WebSocket, HTTP/2, idle, waiting), totals since the start, limits, timeouts, TLS; the machine and Java (CPU, memory, disks, garbage collection); and every thread of the JVM, by state, with its stack |
+| Schedulers | tasks per second, busy threads and waiting tasks now; a card per scheduler with its threads (busy ones filled), what it is doing, its activity of the last 2 minutes and its totals; the last 50 finished ones; in the details, the threads, the queue and the last tasks done as bars of their time |
+| Certificates | the certificates of the HTTPS apps |
+| Terminal | what the program prints, live (follows the end of the file of today); the settings of the terminal files and when the cleanup last ran; the files of the other days to read with search and pagination or download |
+| Log files | the same for the request log files: on or off, days kept, read, download |
+| Settings | how the proxy is laid out: ports, panel address, apps and where each one sends the traffic, limits, access, health check, log files; plus the editor of the settings file |
+
+The request history, the charts, the connections and the schedulers are kept in
+memory (up to 24 hours of charts) and start empty after a restart. The log files
+are what stays on disk.
+
+### Editing the settings
+
+**Settings → Edit settings** opens the settings file as JSON. To save, the
+panel asks for the admin password again. The save goes through only when:
+
+- the password is the one of `admin.password`;
+- the address is allowed by `admin.allow`;
+- the new settings are valid (the same checks as on start).
+
+After 5 wrong passwords the address waits 5 minutes. The user and password
+never reach the browser: they are taken out when the file is shown and put back
+from the file when it is saved, so you cannot change them from the panel (edit
+the file for that). Other passwords and secrets show as `********`, and saving
+`********` keeps the value of the file. The file is replaced in one step (no
+half-written file), and the proxy applies it at once. Ports still need a
+restart.
+
+### API
+
+Everything the panel shows comes from a JSON API on the panel address. It
+needs the login cookie, and the address must be in `admin.allow`.
+
+| Method and path | Returns |
+|---|---|
+| `POST /api/login`, `POST /api/logout`, `GET /api/session` | login (from HttpServer's `ProxyAdmin`) |
+| `GET /api/status`, `GET /api/exchanges`, `GET /api/config` | proxy status, recent exchanges, settings without passwords |
+| `GET /api/panel/metrics?minutes=60` | per-minute buckets: count per status class, avg/p95/max time, bytes, apps |
+| `GET /api/panel/requests?page&size&q&status&app&method` | the request history, paginated |
+| `GET /api/panel/connections` | open (`http`, `http2`, `websocket`) and recently closed connections |
+| `GET /api/panel/schedulers`, `GET /api/panel/schedulers/{id}` | running and finished schedulers, one scheduler with its log |
+| `GET /api/panel/server` | the servers of the proxy, the machine, the JVM and the count of threads |
+| `GET /api/panel/threads?page&size&q&state&sort`, `GET /api/panel/threads/{id}` | the threads of the JVM, one thread with its stack |
+| `GET /api/panel/config`, `POST /api/panel/config` | the settings file; save with `{"password", "config"}` |
+| `GET /api/panel/log-files`, `GET /api/panel/log-files/{name}?page&size&q`, `GET /api/panel/log-files/{name}/download` | the request log files (with the state of the cleanup), their lines, a download |
+| `GET /api/panel/console-files`, `.../{name}?page&size&q`, `.../{name}/download` | the same for the terminal files |
+
+## Log files and the terminal
+
+The program keeps two kinds of daily files, in the same folder by default
+(`logs`, next to the settings file):
+
+| Files | Settings | On by default | Kept |
+|---|---|---|---|
+| `console-2026-12-08.log`: everything printed on the terminal | `console_files` | yes | 7 days |
+| `access-2026-12-08.log`: one line per request | `log_files` | no | 30 days |
+
+```json
+"console_files": {"enabled": true, "folder": "logs", "keep_days": 7},
+"log_files": {"enabled": true, "folder": "logs", "keep_days": 30}
+```
+
+| Key | Description |
+|---|---|
+| `enabled` | writes the files |
+| `folder` | folder of the files; a relative path is relative to the settings file |
+| `keep_days` | files older than this are deleted; `0` keeps them all |
+
+**Terminal output** (`console_files`): what goes to `System.out` and
+`System.err` still goes to the terminal (and to `docker logs`), and each line
+is also saved with its time; lines of the error stream are marked `[err]`:
+
+```
+2026-12-08T19:10:28.820 Proxy started with /etc/proxyserver/proxy.json
+2026-12-08T19:10:32.741 127.0.0.1 "GET /js/app.js" 200 15 4ms site
+2026-12-08T19:10:48.545 [err] Invalid settings in ...
+```
+
+A background service (`Terminal files`) writes the lines every second to the
+file of the day, kept open, and opens the next file at midnight. The servers of
+the proxy do not print a line per route any more: the terminal has one line per
+request, from the access log.
+
+**Request log** (`log_files`): each request becomes a task of the `Proxy log
+files` service, which writes it to the open file of the day:
+
+```
+2026-12-08T17:14:02.123-03:00 127.0.0.1 "GET /v1/item1.json" 200 9 1ms api -> 127.0.0.1:13003
+```
+
+**Cleanup**: the `Log cleanup` service deletes the files older than
+`keep_days` of each kind (with 7, today and the 6 days before stay). It runs
+on start, then checks every minute and cleans when the day changes or when the
+folder or the days change in the settings, whether the writing is on or off.
+Each deletion is printed (and so saved in the terminal file). The three
+services show up on the **Schedulers** screen.
+
+The settings are read again when the file changes, so changing them on the
+**Terminal** or **Log files** screen (which ask for the password, like the
+Settings screen) needs no restart.
+
+## Developing the panel
+
+The panel is a Vue CLI project in `panel` (Vue 3, TypeScript, vue-router,
+Chart.js; the Barlow fonts are bundled, nothing loads from a CDN).
+
+```
+cd panel
+npm install          (once)
+npm run serve        http://localhost:5173/, reloads on every change
+npm run build        panel/dist (Clean and Build does this and copies it to dist/public)
+npm run lint
+```
+
+`npm run serve` needs the proxy running (NetBeans **Run**, or
+`java -jar dist/ProxyServer.jar`). It sends `/api` to the proxy with the panel
+host:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `PROXY_URL` | `http://127.0.0.1:8080` | where the proxy listens |
+| `PANEL_HOST` | `painel.localhost` | the `Host` header sent to it (must start with `admin.host`) |
+
+```
+set PROXY_URL=http://127.0.0.1:9000&& npm run serve      (Windows cmd: the program running only the panel)
+$env:PROXY_URL="http://127.0.0.1:9000"; npm run serve    (PowerShell)
+PROXY_URL=http://127.0.0.1:9000 npm run serve             (Linux, macOS)
+```
+
+Code layout:
+
+```
+panel/src/
+├── api.ts, session.ts, format.ts    API calls, login state (memory only), number and date formats
+├── router/                          screens and the sign-in guard
+├── components/layout/               side bar, top bar, Star mark
+├── components/ui/                   cards, pagination, status pills, drawer, password dialog...
+├── components/charts/               Chart.js setup and the charts of Home
+├── views/                           one file per screen
+└── styles/tokens.css                colors, fonts and spacing of the whole panel
+```
+
+## Brand
+
+The app is called **Star**. Its mark is a constellation: one bright star linked
+to three others.
+
+| File | Use |
+|---|---|
+| `logo/star-icon.svg` | the icon (navy square), for app icons and avatars |
+| `logo/star-logo.svg` | icon + word, on light backgrounds |
+| `logo/star-logo-on-dark.svg` | icon + word, on dark backgrounds |
+| `panel/public/favicon.svg` | browser tab icon |
+
+The word is drawn as outlines, so the files need no font. Colors: navy
+`#0F1E4A`, light blue `#7DD3FC`, white. Fonts: Barlow and Barlow Semi
+Condensed.
 
 ## Deploying to a server (git)
 
-The `dist` folder is in the repository (jar + `.gitignore`), but
+The `dist` folder is in the repository (jar, panel and `.gitignore`), but
 `dist/proxy.json` is not: each server keeps its own, with its passwords and
 backends, and `git pull` never changes it.
 
@@ -231,8 +570,8 @@ On the server, the first time:
 ```
 git clone https://github.com/alexozekoski/ProxyServer.git
 cd ProxyServer
-cp proxy.json dist/proxy.json       (Windows: copy proxy.json dist\proxy.json)
-# edit dist/proxy.json: ports, apps, backends, admin password
+cp proxy.example.json dist/proxy.json       (Windows: copy proxy.example.json dist\proxy.json)
+# edit dist/proxy.json: ports, apps, backends, admin password and allow
 java -jar dist/ProxyServer.jar
 ```
 
@@ -250,7 +589,7 @@ Example systemd service (Linux), in `/etc/systemd/system/proxyserver.service`:
 
 ```ini
 [Unit]
-Description=ProxyServer
+Description=Star (ProxyServer)
 After=network.target
 
 [Service]
@@ -270,21 +609,26 @@ journalctl -u proxyserver -f
 
 ## Docker
 
-The `Dockerfile` uses `dist/ProxyServer.jar` (from the repository or from a
-Clean and Build). The settings stay **outside the container**, in a folder of
-the host mounted on `/app/config`, so they survive a new image or a new
-container. `dist/proxy.json` does not go into the image (`.dockerignore`).
+The `Dockerfile` uses `dist/ProxyServer.jar` and `dist/public` (from the
+repository or from a Clean and Build). The settings stay **outside the
+container**, in a folder of the host mounted on `/app/config`, so they survive a
+new image or a new container. `dist/proxy.json` does not go into the image
+(`.dockerignore`).
 
-Recommended host folder:
+The container runs on the **host network** (`--network host`), without `-p`:
 
-| Host | Folder |
-|---|---|
-| Linux server | `/etc/proxyserver` |
-| Windows | `C:\ProxyServer\config` |
+- the proxy opens only the ports of its settings (`port`, and `https_port` when
+  an app has `ssl`); every other port of the host stays free for other
+  containers;
+- it sees the real address of each client (logs, `admin.allow`, `ip_hash`);
+- `127.0.0.1` in the settings is the host, so services of the host are reached
+  as `127.0.0.1:port`.
+
+Recommended host folder: `/etc/proxyserver`.
 
 When the folder has no `proxy.json`, the container creates it on start from the
-default settings (`docker/proxy.json`, which sends everything to port 3000 of
-the host through `host.docker.internal`). Edit it on the host: with
+default settings (`docker/proxy.json`: port 80, everything to `127.0.0.1:3000`
+of the host, panel on `painel.*`). Edit it on the host: with
 `"watch_config": true` the change applies without a restart (ports need
 `docker restart`).
 
@@ -297,27 +641,17 @@ docker build -t proxyserver .
 
 ### Run the container
 
-Linux:
-
 ```
 sudo mkdir -p /etc/proxyserver
-sudo chown 10001:10001 /etc/proxyserver      # the container user, so it can create the default settings
-docker run -d --name proxyserver --restart unless-stopped \
-  -p 8080:8080 -p 9090:9090 \
-  --add-host=host.docker.internal:host-gateway \
+sudo chown 10001:10001 /etc/proxyserver      # the container user, so it can create the settings and the log files
+docker run -d --name proxyserver --restart unless-stopped --network host \
   -v /etc/proxyserver:/app/config \
   proxyserver
 ```
 
-Windows (PowerShell or cmd, Docker Desktop):
-
-```
-docker run -d --name proxyserver --restart unless-stopped -p 8080:8080 -p 9090:9090 -v C:\ProxyServer\config:/app/config proxyserver
-```
-
 Instead of `chown`, you can put your own `proxy.json` in the folder before the
-first start (copy `docker/proxy.json` and edit it); the container only needs to
-read it.
+first start (copy `docker/proxy.json` and edit it). The container then only
+needs to read it, but log files need a folder it can write to.
 
 ### Choosing the settings file
 
@@ -326,8 +660,8 @@ pass it as the argument of `docker run` (after the image name), or with
 `-e PROXY_CONFIG`:
 
 ```
-docker run -d --name proxy-site-a -p 8080:8080 -v /etc/proxyserver:/app/config proxyserver /app/config/site-a.json
-docker run -d --name proxy-site-a -p 8080:8080 -v /etc/proxyserver:/app/config -e PROXY_CONFIG=/app/config/site-a.json proxyserver
+docker run -d --name proxy-site-a --network host -v /etc/proxyserver:/app/config proxyserver /app/config/site-a.json
+docker run -d --name proxy-site-a --network host -v /etc/proxyserver:/app/config -e PROXY_CONFIG=/app/config/site-a.json proxyserver
 ```
 
 The path is inside the container (the host folder is seen as `/app/config`). A
@@ -338,6 +672,7 @@ file that does not exist yet is created from the default settings, like
 |---|---|---|
 | Settings file | argument after the image name, or `-e PROXY_CONFIG=...` | `/app/config/proxy.json` |
 | JVM options | `-e JAVA_OPTS="..."` | `-XX:MaxRAMPercentage=75` |
+| Port of the health check | `-e HEALTH_PORT=...` (the `port` of the settings) | `80` |
 
 ### Useful commands
 
@@ -345,32 +680,46 @@ file that does not exist yet is created from the default settings, like
 docker logs -f proxyserver        request log
 docker stop -t 15 proxyserver     stops with drain (give it more than drain_timeout)
 docker restart proxyserver        needed when the ports change
-docker rm -f proxyserver          removes the container (the settings stay on the host)
+docker rm -f proxyserver          removes the container (settings and log files stay on the host)
 ```
 
 ### Notes on the container
 
 - **Folder, not file:** mount the folder. With `"watch_config": true` the proxy
   applies the settings again when the file changes, and editors that replace
-  the file are only noticed when the folder is mounted.
-- **Backends:** inside the container, `127.0.0.1` is the container itself. Use
-  `host.docker.internal` for services on the host (automatic on Docker
-  Desktop; on Linux, `--add-host=host.docker.internal:host-gateway`), the
-  container name on a Docker network, or the server's IP.
-- **Admin screens:** whoever connects through the published port shows up with
-  the Docker gateway's address (e.g. `172.17.0.1`), so the default settings
-  allow the private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).
-  Change the password.
-- **Ports:** if you change `port` or `admin.port`, adjust `-p` in `docker run`
-  and the `HEALTHCHECK` port in the Dockerfile.
+  the file are only noticed when the folder is mounted. Saving from the panel
+  also needs the folder.
+- **Log files:** `"folder": "logs"` is relative to the settings file, so the
+  terminal files and the request log files end up on the host in
+  `/etc/proxyserver/logs`.
+- **Static sites:** a relative `folder` is inside the mounted folder
+  (`"folder": "sites/shop"` is `/etc/proxyserver/sites/shop` on the host). For
+  sites kept somewhere else, mount them read-only with the same path inside the
+  container, e.g. `-v /var/www:/var/www:ro`, and use `"folder": "/var/www/shop"`.
+  The files only need to be readable by uid 10001.
+- **Port 80 without root:** the image runs as user `proxyserver` (uid 10001)
+  and gives `java` only the capability to open ports below 1024
+  (`cap_net_bind_service`). If the host blocks file capabilities (for example
+  `"no-new-privileges": true` in the Docker daemon settings), the proxy stops
+  with `Permission denied` on port 80: set a `port` above 1023 (and
+  `HEALTH_PORT`), or run with `--user root`.
+- **Panel:** with the host network, `admin.allow` sees the real addresses. The
+  default settings allow loopback and the private ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`); add your own address to open it from
+  outside. Change the password.
+- **Backends in other containers:** publish their ports on the host (or on
+  `127.0.0.1` of the host) and point the settings to `127.0.0.1:port`, or use
+  their IP on the Docker network.
+- **Docker Desktop (Windows, macOS):** host networking has to be turned on in
+  Docker Desktop's settings. Without it, use `-p 80:80` and reach the services
+  of the host through `host.docker.internal`.
 - **HTTPS:** use `ssl.key_store` with a keystore in the settings folder
-  (e.g. `/app/config/site.p12`) and publish the `https_port`. The certbot mode
-  needs `certbot` and `openssl` on the PATH and write access to
-  `/etc/letsencrypt`, which the image does not include.
+  (e.g. `/app/config/site.p12`). The certbot mode needs `certbot` and `openssl`
+  on the PATH and write access to `/etc/letsencrypt`, which the image does not
+  include.
 - **Signals:** `java` replaces the start shell (`exec`), so `docker stop`
   (SIGTERM) reaches the proxy and it stops gracefully.
-- The image runs as user `proxyserver` (uid 10001, not root) and has a
-  `HEALTHCHECK` on port 8080.
+- The `HEALTHCHECK` checks that `HEALTH_PORT` accepts connections.
 
 ## Troubleshooting
 
@@ -378,11 +727,23 @@ docker rm -f proxyserver          removes the container (the settings stay on th
 |---|---|
 | `NoClassDefFoundError: com/google/gson/...` | jar built without `-post-jar`/gson; run Clean and Build again |
 | `UnsupportedClassVersionError` | Java older than 24 running the jar made by NetBeans |
-| `Settings file not found` | no `proxy.json` next to the jar or in the current folder; copy the template to `dist/proxy.json` or pass the path |
+| `Settings file not found` | the file passed as argument does not exist |
+| `No settings file: running only the panel` | no `proxy.json` next to the jar or in the current folder; create it in the panel (Settings) or copy `proxy.example.json` to `dist/proxy.json` |
+| `The panel could not start on port 9000` | another program uses port 9000 |
+| Start message says `(not built yet: ...)` | no `public` folder with the panel; run `npm install` in `panel`, then Clean and Build |
+| `painel.<IP>` does not open | a name with an IP inside does not resolve; use `painel.<IP>.nip.io`, a DNS record or the hosts file |
+| Panel `403` | your address is not in `admin.allow` |
+| Panel back on the sign-in screen | the proxy restarted or the login expired (`admin.session_timeout`) |
+| Saving the settings fails | wrong password, invalid settings (the message says what is wrong), or `429` after 5 wrong passwords (wait 5 minutes) |
 | Docker: `Settings file not found: /app/config/...` | the host folder has no such file and uid 10001 cannot write there; `chown 10001:10001` the folder or put the file in it |
-| `The proxy could not start: Address already in use` | another program is using `port` or `admin.port` |
+| Docker: `Permission denied` on port 80 | file capabilities blocked on the host; see *Port 80 without root* |
+| No log files | `log_files.enabled` is off, or the folder is not writable (Docker: uid 10001) |
+| No terminal files | `console_files.enabled` is `false`, or the folder is not writable; the error shows on the Terminal screen |
+| `The folder of the app ... does not exist` | wrong `folder`, or (Docker) the folder is not mounted in the container |
+| Site: `404` when reloading a page of a Vue/React app | add `"fallback": "index.html"` |
+| Site: the browser shows the old version after a deploy | the HTML is cached: keep `html_max_age` at `0`, and give long `max_age` only to files whose names change with each build |
+| `The proxy could not start: Address already in use` | another program (or container on the host network) is using `port` |
 | `502 Bad Gateway` | the backend did not accept the connection (down, wrong host/port) |
 | `503 Service Unavailable` | every backend is out (failures/health check) or full until `queue_timeout` |
 | `504 Gateway Timeout` | the backend did not answer within `read_timeout` |
 | `404` for everything | no app matches the domain/path; add an app without `domains` for the rest |
-| Admin screens `403` | your address is not in `admin.allow` |
