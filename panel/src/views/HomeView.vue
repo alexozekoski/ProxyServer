@@ -1,0 +1,292 @@
+<template>
+  <div class="home stack">
+    <PanelCard title="Traffic" :subtitle="trafficSubtitle">
+      <template #actions>
+        <SegmentedControl v-model="range" :options="ranges" label="Time range" />
+      </template>
+
+      <div class="legend" role="group" aria-label="Show or hide a status class">
+        <button
+          v-for="item in legend"
+          :key="item.key"
+          type="button"
+          class="chip"
+          :class="{ off: hidden.includes(item.key) }"
+          :aria-pressed="!hidden.includes(item.key)"
+          :title="item.name"
+          @click="toggle(item.key)"
+        >
+          <span class="swatch" :style="{ background: item.color }" aria-hidden="true" />
+          <span class="chip-label">{{ item.label }}</span>
+          <span class="chip-value">{{ num(item.value) }}</span>
+          <span class="chip-share">{{ item.share }}</span>
+        </button>
+      </div>
+
+      <p v-if="metricsError" class="problem">{{ metricsError }}</p>
+      <TrafficChart v-if="buckets.length" :buckets="buckets" :hidden="hidden" :step="step" />
+    </PanelCard>
+
+    <div class="pair">
+      <PanelCard title="Response time" subtitle="Average and 95th percentile per interval">
+        <template #actions>
+          <div class="line-legend">
+            <span><i class="line avg" aria-hidden="true" />Average <strong>{{ millis(metrics?.totals.avg_ms) }}</strong></span>
+            <span><i class="line p95" aria-hidden="true" />95th percentile</span>
+          </div>
+        </template>
+        <LatencyChart v-if="buckets.length" :buckets="buckets" />
+      </PanelCard>
+
+      <PanelCard title="Busiest apps" :subtitle="`Requests in the last ${rangeLabel}`">
+        <AppsChart v-if="metrics && Object.keys(metrics.apps).length" :apps="metrics.apps" />
+        <EmptyState v-else title="No requests yet" text="Requests appear here as they reach the proxy." />
+      </PanelCard>
+    </div>
+
+    <PanelCard title="Where traffic goes" subtitle="Each app, the hosts it answers and the backends it sends to">
+      <template #actions>
+        <router-link to="/routes" class="btn btn-quiet">Open routes</router-link>
+      </template>
+      <div v-if="status && status.apps.length" class="signs">
+        <RouteSign
+          v-for="app in status.apps"
+          :key="app.name"
+          :app="app"
+          :backends="backendsOf(app.backends)"
+          :requests="metrics?.apps[app.name] || 0"
+          compact
+        />
+      </div>
+      <EmptyState v-else title="No apps" text="Add apps to the settings file to route traffic." />
+    </PanelCard>
+
+    <PanelCard v-if="status" title="Since the proxy started" :subtitle="`Up ${duration(status.uptime_ms)}, started ${dateTime(status.started_at)}`">
+      <dl class="facts">
+        <div><dt>Requests</dt><dd>{{ num(status.total_requests) }}</dd></div>
+        <div><dt>WebSockets</dt><dd>{{ num(status.total_websockets) }}</dd></div>
+        <div :class="{ alert: status.total_bad_gateway > 0 }"><dt>Bad gateway (502)</dt><dd>{{ num(status.total_bad_gateway) }}</dd></div>
+        <div :class="{ alert: status.total_no_backend > 0 }"><dt>No backend (503)</dt><dd>{{ num(status.total_no_backend) }}</dd></div>
+        <div :class="{ alert: status.total_gateway_timeout > 0 }"><dt>Timeouts (504)</dt><dd>{{ num(status.total_gateway_timeout) }}</dd></div>
+        <div><dt>No app for the host</dt><dd>{{ num(status.total_no_app) }}</dd></div>
+        <div><dt>Retries</dt><dd>{{ num(status.total_retries) }}</dd></div>
+        <div><dt>Queued</dt><dd>{{ num(status.total_queued) }}</dd></div>
+        <div><dt>Queue timeouts</dt><dd>{{ num(status.total_queue_timeouts) }}</dd></div>
+        <div><dt>Redirects to HTTPS</dt><dd>{{ num(status.total_redirects) }}</dd></div>
+        <div><dt>Settings reloads</dt><dd>{{ num(status.total_reloads) }}</dd></div>
+        <div><dt>Trusted clients</dt><dd>{{ num(status.total_trusted) }}</dd></div>
+      </dl>
+    </PanelCard>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, inject, Ref, ref, watch } from 'vue'
+import PanelCard from '@/components/ui/PanelCard.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import TrafficChart from '@/components/charts/TrafficChart.vue'
+import LatencyChart from '@/components/charts/LatencyChart.vue'
+import AppsChart from '@/components/charts/AppsChart.vue'
+import RouteSign from '@/components/routes/RouteSign.vue'
+import { aggregate } from '@/components/charts/setup'
+import { api, Backend, Metrics, Status } from '@/api'
+import { usePolling } from '@/composables/usePolling'
+import { dateTime, duration, millis, num, STATUS_CLASSES, StatusKey } from '@/format'
+
+const status = inject<Ref<Status | null>>('status', ref(null))
+
+const ranges = [
+  { value: '60', label: 'Last hour' },
+  { value: '360', label: '6 hours' },
+  { value: '1440', label: '24 hours' }
+]
+const range = ref('60')
+const minutes = computed(() => Number(range.value))
+// bars: 1 minute for an hour, 5 for 6 hours, 15 for a day
+const step = computed(() => (minutes.value <= 60 ? 1 : minutes.value <= 360 ? 5 : 15))
+const rangeLabel = computed(() => (minutes.value === 60 ? 'hour' : minutes.value === 360 ? '6 hours' : '24 hours'))
+
+const { data: metrics, error: metricsError, refresh } = usePolling<Metrics>(() => api.metrics(minutes.value), 5000)
+watch(range, () => refresh())
+
+const buckets = computed(() => (metrics.value ? aggregate(metrics.value.buckets, step.value) : []))
+
+const hidden = ref<StatusKey[]>([])
+function toggle(key: StatusKey) {
+  hidden.value = hidden.value.includes(key) ? hidden.value.filter(k => k !== key) : [...hidden.value, key]
+}
+
+const legend = computed(() => {
+  const totals = metrics.value?.totals
+  const all = totals ? totals.count : 0
+  return STATUS_CLASSES.map(c => {
+    const value = totals ? totals[c.key] : 0
+    return {
+      ...c,
+      value,
+      share: all > 0 ? `${((value / all) * 100).toFixed(value / all < 0.1 && value > 0 ? 1 : 0)}%` : '–'
+    }
+  }).filter(c => c.value > 0 || c.key === 's2xx' || c.key === 's4xx' || c.key === 's5xx')
+})
+
+const trafficSubtitle = computed(() => {
+  if (!metrics.value) return 'Requests per minute, by status'
+  const t = metrics.value.totals
+  return `${num(t.count)} requests in the last ${rangeLabel.value}, ${step.value === 1 ? 'per minute' : `per ${step.value} minutes`}`
+})
+
+function backendsOf(names: string[]): Backend[] {
+  const all = status.value?.backends || []
+  return names.map(name => all.find(b => b.name === name)).filter((b): b is Backend => !!b)
+}
+</script>
+
+<style scoped>
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.chip:hover {
+  border-color: var(--line-strong);
+}
+
+.chip .swatch {
+  align-self: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+
+.chip-label {
+  font-weight: 600;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.chip-value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.chip-share {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.chip.off {
+  background: var(--surface-2);
+}
+
+.chip.off .swatch {
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+
+.chip.off .chip-value,
+.chip.off .chip-label {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.problem {
+  color: var(--bad);
+  font-size: var(--text-sm);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+}
+
+.line-legend {
+  display: flex;
+  gap: 16px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.line-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.line {
+  display: inline-block;
+  width: 20px;
+  height: 0;
+  border-top: 2px solid #3b82c4;
+}
+
+.line.p95 {
+  border-top: 2px dashed #16203a;
+}
+
+.signs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 16px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.facts div {
+  background: var(--surface);
+  padding: 12px 14px;
+}
+
+.facts dt {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 22px;
+}
+
+.facts .alert dd {
+  color: var(--bad);
+}
+
+@media (max-width: 1100px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .signs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>
