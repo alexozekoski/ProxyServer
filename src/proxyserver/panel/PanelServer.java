@@ -74,6 +74,7 @@ final class PanelServer {
         json.addProperty("tracked_ips", server.getTrackedIps());
         json.addProperty("max_http_clients", server.getMaxHttpClient());
         json.addProperty("max_websocket_clients", server.getMaxWebSocketClient());
+        json.addProperty("http2_max_concurrent_streams", server.getHttp2MaxConcurrentStreams());
         json.addProperty("header_timeout", server.getHeaderTimeout());
         json.addProperty("body_timeout", server.getBodyTimeout());
         json.addProperty("max_header_length", server.getMaxHeaderLength());

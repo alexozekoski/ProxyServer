@@ -53,9 +53,11 @@
           <section>
             <h3>Limits</h3>
             <dl class="kv">
-              <div><dt>Connections</dt><dd>{{ num(server.max_http_clients) }} HTTP, {{ num(server.max_websocket_clients) }} WebSocket</dd></div>
+              <div><dt>Requests at the same time</dt><dd class="t-info">{{ num(server.max_http_clients) }}</dd></div>
+              <div><dt>Requests waiting, at most</dt><dd>{{ num(server.max_queued_http_clients) }}</dd></div>
+              <div><dt>WebSockets</dt><dd class="t-violet">{{ num(server.max_websocket_clients) }}</dd></div>
               <div><dt>Per IP</dt><dd>{{ limit(server.max_connections_per_ip) }} <span class="muted">+{{ num(server.max_queued_connections_per_ip) }} waiting</span></dd></div>
-              <div><dt>Waiting, at most</dt><dd>{{ num(server.max_queued_http_clients) }}</dd></div>
+              <div v-if="server.http2_max_concurrent_streams"><dt>HTTP/2 requests per connection</dt><dd>{{ num(server.http2_max_concurrent_streams) }}</dd></div>
               <div><dt>Header size</dt><dd>{{ bytes(server.max_header_length) }}</dd></div>
               <div><dt>Body size</dt><dd>{{ bytes(server.max_body_length) }}</dd></div>
               <div><dt>Addresses being counted</dt><dd>{{ num(server.tracked_ips) }}</dd></div>

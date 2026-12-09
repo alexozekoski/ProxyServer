@@ -162,6 +162,14 @@
               <div><dt>Kept for</dt><dd>{{ keepDaysText }}</dd></div>
             </dl>
           </PanelCard>
+          <PanelCard title="Connection limits" subtitle="&quot;server&quot; in the file, for each port; blank means the default">
+            <dl class="kv">
+              <div v-for="item in serverLimits" :key="item.key">
+                <dt>{{ item.label }}</dt>
+                <dd :class="serverValue(item.key) === undefined ? 'muted' : 't-info'">{{ serverValue(item.key) === undefined ? `default (${item.fallback})` : formatValue(serverValue(item.key)) }}</dd>
+              </div>
+            </dl>
+          </PanelCard>
         </div>
       </div>
     </template>
@@ -224,6 +232,21 @@ const limits = [
   { key: 'drain_timeout', label: 'Drain when stopping', fallback: '10000' },
   { key: 'watch_config', label: 'Apply file changes by itself', fallback: 'false' }
 ]
+
+const serverLimits = [
+  { key: 'max_http_clients', label: 'Requests at the same time', fallback: '1000' },
+  { key: 'max_queued_http_clients', label: 'Requests waiting', fallback: '1000' },
+  { key: 'max_websocket_clients', label: 'WebSockets', fallback: '1000' },
+  { key: 'max_connections_per_ip', label: 'Connections per IP', fallback: '64' },
+  { key: 'max_queued_connections_per_ip', label: 'Waiting per IP', fallback: '64' },
+  { key: 'http2_max_concurrent_streams', label: 'HTTP/2 requests per connection', fallback: '100' }
+]
+
+/** A value of "server" in the file, or undefined when it is not there. */
+function serverValue(key: string): unknown {
+  const section = config.value?.server
+  return section && typeof section === 'object' ? (section as JsonObject)[key] : undefined
+}
 
 function domainsOf(app: JsonObject): string[] {
   if (Array.isArray(app.domains)) return app.domains

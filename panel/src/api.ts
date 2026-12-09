@@ -315,6 +315,7 @@ export interface ServerInfo {
   total_min_rate_closes: number
   max_http_clients: number
   max_websocket_clients: number
+  http2_max_concurrent_streams?: number
   max_connections_per_ip: number
   max_queued_connections_per_ip: number
   max_queued_http_clients: number

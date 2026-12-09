@@ -235,6 +235,7 @@ Main keys (times in milliseconds; a missing key keeps the default):
 | `health_check` | off | `{"path": "/health", "interval": 5000, ...}` |
 | `watch_config` | `false` | applies changes of the file without a restart (ports need a restart) |
 | `drain_timeout` | `10000` | wait for the requests in progress when stopping |
+| `server` | defaults of `Server` | limits of each port, see [Connection limits](#connection-limits) |
 | `admin.host` | off | first label of the panel address: `painel` → `painel.<IP or domain>` |
 | `admin.username` / `admin.password` | — | panel login (both are needed to sign in) |
 | `admin.allow` | `[]` | addresses or ranges (`10.0.0.0/8`) that may open the panel; empty = any address |
@@ -264,6 +265,67 @@ Example with two apps, balancing and HTTPS:
 The full reference (every key, HTTPS, certbot, health check, WebSocket,
 HTTP/2, trusted connections) is in the HttpServer README, section
 *Load-balancing proxy*, and in the Javadoc of `ProxyConfig` and `ProxyApp`.
+
+### Connection limits
+
+`server` sets how much each port takes at the same time. The HTTP port and
+the HTTPS port count separately (with the redirect to HTTPS, almost all the
+traffic counts on 443). The values of `proxy.example.json` and
+`docker/proxy.json`, for a machine that runs only the proxy:
+
+```json
+"server": {
+  "max_http_clients": 10000,
+  "max_queued_http_clients": 10000,
+  "max_websocket_clients": 20000,
+  "max_connections_per_ip": 256,
+  "max_queued_connections_per_ip": 256,
+  "http2_max_concurrent_streams": 128
+}
+```
+
+| Key | Without `server` | Recommended | What it counts |
+|---|---|---|---|
+| `max_http_clients` | `1000` | `10000` | requests being served: each HTTP/1.1 request and each HTTP/2 stream, from its header to the end of the response (for the proxy, while the backend answers too); a keep-alive connection waiting for its next request takes no place |
+| `max_queued_http_clients` | `1000` | `10000` | requests waiting for a place, in arrival order; more get `503` (`0` = no queue) |
+| `max_websocket_clients` | `1000` | `20000` | open WebSockets; more handshakes get `503` |
+| `max_connections_per_ip` | `64` | `256` | connections of one IP (IPv6: one /64), each HTTP/2 stream in progress counting as one more; more wait (`0` = no limit) |
+| `max_queued_connections_per_ip` | `64` | `256` | connections of one IP waiting for a place of that IP; more are closed (`0` = no queue) |
+| `http2_max_concurrent_streams` | `100` | `128` | requests in progress on one HTTP/2 connection (nginx uses 128) |
+
+The limits apply on start and on every reload of the settings (watch or
+save from the panel), and the Server screen of the panel shows the ones in
+use. They are ceilings, not memory reserved in advance: requests and
+WebSockets run on virtual threads, so an idle WebSocket costs little memory.
+
+**For comparison, the defaults of other servers:**
+
+- **nginx:** `worker_connections 512` per worker (the Debian and Ubuntu
+  packages ship `768`), times `worker_processes auto` (one per core). On 4
+  cores that is 2,048 to 3,072 connections in all, and a proxied request uses
+  two (client and upstream), so about 1,000 to 1,500 clients. It has no
+  per-IP limit unless `limit_conn` is set.
+- **Apache httpd (event MPM):** `MaxRequestWorkers` 400 (16 processes × 25
+  threads) requests at the same time; the event MPM keeps idle keep-alive
+  connections without a thread.
+- **HAProxy:** global `maxconn` 2,000 up to version 1.8; since 2.0 it is
+  computed from `ulimit -n`, often 1,024.
+
+So the defaults of `Server` (1,000 requests and 1,000 WebSockets per port)
+are of the same order as theirs, and the recommended values are for a
+dedicated machine.
+
+**Other limits of the machine:**
+
+- **Open files:** each proxied connection uses two (client and backend). In
+  the Docker image Java raises the limit to the container's (524,288 on the
+  current server); check with `cat /proc/$(pgrep java)/limits`.
+- **Ports to one backend:** the connections from the proxy to one backend
+  address use the local ports of `net.ipv4.ip_local_port_range` (32768–60999
+  by default, about 28,000). Above that, add backends (another address or
+  port) or widen the range:
+  `sysctl -w net.ipv4.ip_local_port_range="10240 65535"`.
+- **Memory:** the image starts Java with `-XX:MaxRAMPercentage=75`.
 
 ## Static sites
 
