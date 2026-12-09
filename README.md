@@ -49,6 +49,7 @@ ProxyServer/
 ├── logo/                              Star logo (SVG)
 ├── proxy.example.json                 settings template (copied to dist/proxy.json)
 ├── docker/proxy.json                  default settings of the Docker image
+├── docker/proxyserver.sh              start, restart, stop and update the container
 ├── Dockerfile                         image of the proxy (uses dist/ProxyServer.jar and dist/public)
 ├── .dockerignore                      sends only the jar, the panel and docker/ to the image build
 ├── build.xml                          NetBeans build + -post-jar targets (single jar, panel)
@@ -657,6 +658,35 @@ docker run -d --name proxyserver --restart unless-stopped --network host \
 Instead of `chown`, you can put your own `proxy.json` in the folder before the
 first start (copy `docker/proxy.json` and edit it). The container then only
 needs to read it, but log files need a folder it can write to.
+
+`--restart unless-stopped` brings the container back by itself when the server
+reboots (Docker starts on boot: `systemctl is-enabled docker` shows `enabled`)
+and when java ends, unless it was stopped with `docker stop`.
+
+### Start, restart and update (script)
+
+`docker/proxyserver.sh` does the commands above, from the folder of the
+repository:
+
+```
+sh docker/proxyserver.sh start     creates the container (and the image, the first time) or starts it again
+sh docker/proxyserver.sh restart   restarts the proxy (new ports in the settings, or a stuck process)
+sh docker/proxyserver.sh stop      stops it; it stays stopped, even after a reboot, until start
+sh docker/proxyserver.sh update    git pull, new image, new container
+sh docker/proxyserver.sh status    state, health, restart policy, since when it runs
+sh docker/proxyserver.sh logs      follows what the proxy prints (Ctrl+C to leave)
+```
+
+`start`, `restart` and `update` wait for the proxy to listen and print its
+summary (ports, panel, apps), or the end of the log when it fails to start.
+`update` builds the new image while the old container still runs, so the proxy
+is down only while the container is swapped, and deletes the previous image.
+The settings and the certificates stay in the host folder.
+
+The defaults (`NAME=proxyserver`, `IMAGE=proxyserver`,
+`CONFIG_DIR=/etc/proxyserver`, `STOP_TIMEOUT=15` seconds to finish the requests
+in progress) change with environment variables, e.g.
+`CONFIG_DIR=/srv/proxy sh docker/proxyserver.sh start`.
 
 ### Choosing the settings file
 
