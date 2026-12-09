@@ -144,6 +144,8 @@ export interface Exchange {
   websocket: boolean
   attempts: number
   error: string | null
+  protocol?: string | null
+  tls?: boolean
 }
 
 export interface RequestsPage {
@@ -155,6 +157,7 @@ export interface RequestsPage {
   items: Exchange[]
   apps: string[]
   methods: string[]
+  protocols?: string[]
 }
 
 export type ConnectionKind = 'http' | 'http2' | 'websocket'
@@ -451,7 +454,7 @@ export const api = {
   logout: () => call<SessionInfo>('POST', '/api/logout'),
   status: () => call<Status>('GET', '/api/status'),
   metrics: (minutes: number) => call<Metrics>('GET', `/api/panel/metrics${query({ minutes })}`),
-  requests: (params: { page: number; size: number; q?: string; status?: string; app?: string; method?: string }) =>
+  requests: (params: { page: number; size: number; q?: string; status?: string; app?: string; method?: string; protocol?: string }) =>
     call<RequestsPage>('GET', `/api/panel/requests${query(params)}`),
   connections: () => call<Connections>('GET', '/api/panel/connections'),
   server: () => call<ServerOverview>('GET', '/api/panel/server'),

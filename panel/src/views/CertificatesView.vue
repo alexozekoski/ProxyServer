@@ -10,7 +10,7 @@
     <div v-else class="certs">
       <PanelCard v-for="cert in status.certificates" :key="cert.domain" :title="cert.domain" :subtitle="cert.names.join(', ')">
         <template #actions>
-          <span class="source">{{ cert.managed ? 'certbot' : 'own keystore' }}</span>
+          <span class="source" :class="{ managed: cert.managed }">{{ cert.managed ? 'certbot' : 'own keystore' }}</span>
         </template>
         <div v-if="cert.loaded && cert.days_left !== undefined" class="expiry" :class="level(cert.days_left)">
           <div class="days">
@@ -24,9 +24,9 @@
         </div>
         <p v-else class="not-loaded">Not loaded yet{{ cert.managed ? ': certbot has not issued it' : '' }}.</p>
         <dl class="details">
-          <div v-if="cert.issuer"><dt>Issuer</dt><dd>{{ issuerName(cert.issuer) }}</dd></div>
+          <div v-if="cert.issuer"><dt>Issuer</dt><dd class="t-info">{{ issuerName(cert.issuer) }}</dd></div>
           <div v-if="cert.key_store"><dt>Keystore</dt><dd class="mono">{{ cert.key_store }}</dd></div>
-          <div><dt>HTTP to HTTPS</dt><dd>{{ cert.redirect_http ? 'Redirected' : 'Served on HTTP too' }}</dd></div>
+          <div><dt>HTTP to HTTPS</dt><dd :class="cert.redirect_http ? 't-ok' : 't-warn'">{{ cert.redirect_http ? 'Redirected' : 'Served on HTTP too' }}</dd></div>
           <div v-if="cert.last_renewal"><dt>Last renewal</dt><dd>{{ dateTime(cert.last_renewal) }}</dd></div>
           <div v-if="cert.error" class="wide"><dt>Error</dt><dd class="err">{{ cert.error }}</dd></div>
         </dl>
@@ -69,6 +69,12 @@ function issuerName(issuer: string): string {
   background: var(--surface-2);
   border: 1px solid var(--line);
   color: var(--ink-2);
+}
+
+.source.managed {
+  color: var(--info-text);
+  border-color: rgba(29, 95, 192, 0.35);
+  background: rgba(29, 95, 192, 0.06);
 }
 
 .expiry {
@@ -116,12 +122,20 @@ function issuerName(issuer: string): string {
   background: var(--bad);
 }
 
+.ok .days strong {
+  color: var(--ok-text);
+}
+
+.warn .days strong {
+  color: var(--warn-text);
+}
+
 .bad .days strong {
-  color: var(--bad);
+  color: var(--bad-text);
 }
 
 .not-loaded {
-  color: var(--warn);
+  color: var(--warn-text);
   font-weight: 500;
   margin-top: 0;
 }
@@ -153,6 +167,6 @@ function issuerName(issuer: string): string {
 }
 
 .err {
-  color: var(--bad);
+  color: var(--bad-text);
 }
 </style>

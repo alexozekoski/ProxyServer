@@ -1,12 +1,12 @@
 <template>
-  <span class="pill" :style="{ '--c': color }" :title="name">
+  <span class="pill" :class="codeClass(status)" :style="{ '--c': color }" :title="name">
     <span class="swatch" aria-hidden="true" />{{ label }}
   </span>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { STATUS_CLASSES, statusClass } from '@/format'
+import { codeClass, STATUS_CLASSES, statusClass } from '@/format'
 
 const props = defineProps<{ status: number }>()
 
@@ -21,9 +21,8 @@ const label = computed(() => (props.status > 0 ? String(props.status) : 'none'))
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 600;
+  font-weight: 700;
   font-size: var(--text-sm);
-  color: var(--ink);
 }
 
 .swatch {

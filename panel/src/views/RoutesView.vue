@@ -4,10 +4,10 @@
 
     <template v-else>
       <div class="summary">
-        <span><strong>{{ status.apps.length }}</strong> apps</span>
-        <span><strong>{{ status.backends.length }}</strong> backends</span>
-        <span :class="{ bad: down > 0 }"><strong>{{ down }}</strong> out of service</span>
-        <span><strong>{{ num(activeTotal) }}</strong> connections to backends</span>
+        <span><strong class="t-teal">{{ status.apps.length }}</strong> apps</span>
+        <span><strong class="t-info">{{ status.backends.length }}</strong> backends</span>
+        <span><strong :class="down > 0 ? 't-bad' : 't-ok'">{{ down }}</strong> out of service</span>
+        <span><strong class="t-info">{{ num(activeTotal) }}</strong> connections to backends</span>
       </div>
 
       <div class="signs">
@@ -39,13 +39,13 @@
                   <div class="muted small">{{ backend.name }}</div>
                 </td>
                 <td><HealthLight :backend="backend" show-label /></td>
-                <td>{{ appsUsing(backend.name).join(', ') || '–' }}</td>
-                <td class="num">{{ num(backend.active_connections) }}</td>
+                <td class="apps">{{ appsUsing(backend.name).join(', ') || '–' }}</td>
+                <td class="num strong" :class="countClass(backend.active_connections, 't-info')">{{ num(backend.active_connections) }}</td>
                 <td class="num">{{ num(backend.idle_connections) }}</td>
                 <td class="num">{{ backend.max_connections || 'none' }}</td>
                 <td class="num">{{ num(backend.total_connections) }}</td>
-                <td class="num">{{ num(backend.total_reused) }}</td>
-                <td class="num" :class="{ bad: backend.total_failures > 0 }">{{ num(backend.total_failures) }}</td>
+                <td class="num" :class="countClass(backend.total_reused, 't-ok')">{{ num(backend.total_reused) }}</td>
+                <td class="num strong" :class="countClass(backend.total_failures)">{{ num(backend.total_failures) }}</td>
               </tr>
             </tbody>
           </table>
@@ -61,7 +61,7 @@ import PanelCard from '@/components/ui/PanelCard.vue'
 import HealthLight from '@/components/ui/HealthLight.vue'
 import RouteSign from '@/components/routes/RouteSign.vue'
 import { Backend, Status } from '@/api'
-import { num } from '@/format'
+import { countClass, num } from '@/format'
 
 const status = inject<Ref<Status | null>>('status', ref(null))
 
@@ -89,12 +89,7 @@ function appsUsing(name: string): string[] {
 .summary strong {
   font-family: var(--font-display);
   font-size: 22px;
-  color: var(--ink);
   margin-right: 4px;
-}
-
-.summary .bad strong {
-  color: var(--bad);
 }
 
 .signs {
@@ -117,9 +112,13 @@ function appsUsing(name: string): string[] {
   font-size: var(--text-xs);
 }
 
-td.bad {
-  color: var(--bad);
+td.strong {
   font-weight: 600;
+}
+
+td.apps {
+  color: var(--teal-text);
+  font-weight: 500;
 }
 
 @media (max-width: 1100px) {

@@ -4,6 +4,7 @@
  */
 package proxyserver;
 
+import github.alexozk.scheduler.Scheduler;
 import github.alexozekoski.http.proxyio.ProxyAdmin;
 import github.alexozekoski.http.proxyio.ProxyApp;
 import github.alexozekoski.http.proxyio.ProxyBackend;
@@ -21,7 +22,6 @@ import proxyserver.panel.PanelApi;
 import proxyserver.panel.PanelConfig;
 import proxyserver.panel.PanelFront;
 import proxyserver.panel.PanelHistory;
-import proxyserver.panel.SchedulerWatch;
 
 /**
  * Executable of the load-balancing reverse proxy of the HttpServer project
@@ -86,11 +86,6 @@ public class ProxyServer {
     public static final int RECENT_SCHEDULERS = 50;
 
     /**
-     * Completed tasks kept by each scheduler, for the panel.
-     */
-    public static final int SCHEDULER_TASK_LOG = 30;
-
-    /**
      * @param args the command line arguments: the settings file (default
      * {@value #DEFAULT_CONFIG} next to the jar, or in the current folder)
      */
@@ -139,7 +134,7 @@ public class ProxyServer {
         }
         PanelHistory history = new PanelHistory(PANEL_REQUESTS);
         LogFileService logFiles = new LogFileService(configFile);
-        SchedulerWatch schedulers = new SchedulerWatch(RECENT_SCHEDULERS, SCHEDULER_TASK_LOG);
+        Scheduler.setRecentlyFinishedSize(RECENT_SCHEDULERS); // the Schedulers screen lists the last finished ones
         proxy.forEachServer(server -> {
             server.setRecentConnectionsSize(RECENT_CONNECTIONS);
             server.setAction(null); // no line per route from the Server: the access log below has one per request
@@ -160,7 +155,6 @@ public class ProxyServer {
             return;
         }
         logFiles.start();
-        schedulers.start();
         LogCleanupService cleanup = new LogCleanupService(console, logFiles); // deletes the old files of both
         cleanup.start();
         Path publicFolder = publicFolder();
@@ -186,7 +180,6 @@ public class ProxyServer {
                 System.err.println("Error while stopping the proxy: " + ex.getMessage());
             } finally {
                 logFiles.shutdown();
-                schedulers.shutdown();
                 cleanup.shutdown();
                 console.shutdown(); // last: it saves the lines printed while stopping
                 stopped.countDown();
@@ -289,10 +282,14 @@ public class ProxyServer {
         }
         String built = Files.isRegularFile(panel.resolve("index.html")) ? "" : "  (not built yet: " + panel + ")";
         if (panelHost != null) {
-            System.out.println("  Panel: http://" + panelHost + ".<this server's IP or domain>"
-                    + (config.getPort() == 80 ? "" : ":" + config.getPort()) + "/" + built);
-            System.out.println("         on this machine: http://" + panelHost + ".localhost"
-                    + (config.getPort() == 80 ? "" : ":" + config.getPort()) + "/");
+            String port = config.getPort() == 80 ? "" : ":" + config.getPort();
+            if (panelHost.contains(".") || panelHost.contains(":")) {
+                // a whole host or the IP of the server: that address itself is the panel
+                System.out.println("  Panel: http://" + panelHost + port + "/" + built);
+            } else {
+                System.out.println("  Panel: http://" + panelHost + ".<this server's IP or domain>" + port + "/" + built);
+                System.out.println("         on this machine: http://" + panelHost + ".localhost" + port + "/");
+            }
         }
         if (config.getAdminPort() > 0) {
             System.out.println("  Panel: http://127.0.0.1:" + config.getAdminPort() + "/" + built);

@@ -116,3 +116,47 @@ export const STATUS_CLASSES = [
 ] as const
 
 export type StatusKey = typeof STATUS_CLASSES[number]['key']
+
+// ------------------------------------------------------------ text colors
+// Each color means one thing on every screen: green fine, amber attention,
+// red a problem, blue information, the main figures and HTTP/2, violet
+// WebSocket, teal the names of the apps. The classes are in styles/base.css.
+
+/** Color of a status code, by its class (code-s2xx, code-s4xx...). */
+export function codeClass(status: number): string {
+  return `code-${statusClass(status)}`
+}
+
+/** Color of an HTTP method: GET blue, POST green, PUT and PATCH amber, DELETE red, the others violet. */
+export function verbClass(method: string | null | undefined): string {
+  switch ((method || '').toUpperCase()) {
+    case 'GET':
+      return 'verb verb-get'
+    case 'POST':
+      return 'verb verb-post'
+    case 'PUT':
+    case 'PATCH':
+      return 'verb verb-put'
+    case 'DELETE':
+      return 'verb verb-delete'
+    default:
+      return 'verb verb-other'
+  }
+}
+
+/** Color of a response time: green up to `fast`, amber up to `slow`, red above. */
+export function timeClass(ms: number | null | undefined, fast = 500, slow = 2000): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return 't-muted'
+  return ms <= fast ? 't-ok' : ms <= slow ? 't-warn' : 't-bad'
+}
+
+/** Color of a share in use (0 to 1): green, amber from 75%, red from 90%. */
+export function shareClass(share: number | null | undefined): string {
+  if (share === null || share === undefined || !Number.isFinite(share) || share < 0) return 't-muted'
+  return share >= 0.9 ? 't-bad' : share >= 0.75 ? 't-warn' : 't-ok'
+}
+
+/** A counter that only matters when above zero: `tone` then, gray at zero. */
+export function countClass(value: number | null | undefined, tone: 't-bad' | 't-warn' | 't-info' | 't-ok' | 't-violet' | 't-teal' = 't-bad'): string {
+  return value && value > 0 ? tone : 't-muted'
+}

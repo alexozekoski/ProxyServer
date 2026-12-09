@@ -44,6 +44,12 @@ public final class PanelApi {
     static final String PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             + "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
+    /**
+     * Completed tasks a scheduler keeps once it is opened on the Schedulers
+     * screen.
+     */
+    private static final int TASK_LOG = 30;
+
     private static final int MAX_SAVE_FAILURES = 5;
 
     private static final long SAVE_FAILURE_WINDOW = 5 * 60 * 1000;
@@ -117,7 +123,7 @@ public final class PanelApi {
             if (panel.guard(request, response)) {
                 Map<String, String> q = request.getParameters();
                 response.sendJson(200, history.requests(panel.intParameter(request, "page", 1), panel.intParameter(request, "size", 25),
-                        q.get("q"), q.get("status"), q.get("app"), q.get("method")));
+                        q.get("q"), q.get("status"), q.get("app"), q.get("method"), q.get("protocol")));
             }
         });
         routes.addCallback("/api/panel/connections", "GET", (client, request, response) -> {
@@ -449,6 +455,9 @@ public final class PanelApi {
         if (found == null) {
             response.sendJson(404, error("This scheduler is not running and is no longer among the recent ones."));
             return;
+        }
+        if (alive && found.getLogSize() == 0 && !found.isShutdown()) {
+            found.setLogSize(TASK_LOG); // the completed tasks are kept from the first time someone opens this scheduler
         }
         JsonObject json = found.toJson();
         json.addProperty("alive", alive);

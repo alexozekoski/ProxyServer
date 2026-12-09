@@ -15,9 +15,9 @@ import { MetricBucket } from '@/api'
 Chart.register(BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler)
 
 // recessive axes and grid, the panel's type
-Chart.defaults.font.family = "'Barlow', 'Segoe UI', system-ui, sans-serif"
+Chart.defaults.font.family = "'Roboto', 'Segoe UI', system-ui, sans-serif"
 Chart.defaults.font.size = 12
-Chart.defaults.color = '#7c869c'
+Chart.defaults.color = '#56627c'
 Chart.defaults.borderColor = '#e7ebf3'
 Chart.defaults.animation = false
 
@@ -28,8 +28,8 @@ export const tooltipStyle = {
   backgroundColor: '#16203a',
   titleColor: '#ffffff',
   bodyColor: '#e9efed',
-  titleFont: { family: "'Barlow Semi Condensed', 'Barlow', sans-serif", size: 13, weight: 600 as const },
-  bodyFont: { family: "'Barlow', sans-serif", size: 12.5 },
+  titleFont: { family: "'Roboto', sans-serif", size: 13, weight: 500 as const },
+  bodyFont: { family: "'Roboto', sans-serif", size: 12.5 },
   padding: 10,
   cornerRadius: 8,
   boxPadding: 4,

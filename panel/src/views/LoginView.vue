@@ -152,7 +152,7 @@ h1 {
 
 .error {
   margin: 0;
-  color: var(--bad);
+  color: var(--bad-text);
   font-weight: 500;
   font-size: var(--text-sm);
 }

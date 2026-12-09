@@ -24,6 +24,7 @@ defineProps<{ title?: string; subtitle?: string; flush?: boolean }>()
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
   min-width: 0;
 }
 

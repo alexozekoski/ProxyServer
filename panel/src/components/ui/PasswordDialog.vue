@@ -106,7 +106,7 @@ function cancel() {
 
 .error {
   margin: 0;
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
   font-weight: 500;
 }

@@ -12,6 +12,13 @@
             <option value="">All methods</option>
             <option v-for="name in page?.methods || []" :key="name" :value="name">{{ name }}</option>
           </select>
+          <select v-model="protocol" class="select" aria-label="Protocol">
+            <option value="">All protocols</option>
+            <option v-for="name in page?.protocols || []" :key="name" :value="name">{{ name }}</option>
+            <option value="websocket">WebSocket</option>
+            <option value="https">HTTPS only</option>
+            <option value="http">Plain HTTP only</option>
+          </select>
           <label class="auto">
             <input v-model="live" type="checkbox" />
             <span>Live</span>
@@ -29,6 +36,7 @@
               <th>Time</th>
               <th>Status</th>
               <th>Request</th>
+              <th>Protocol</th>
               <th>Route</th>
               <th class="num">Time taken</th>
               <th class="num">Sent</th>
@@ -41,20 +49,28 @@
               <td><StatusPill :status="item.status" /></td>
               <td>
                 <div class="request">
-                  <span class="method">{{ item.method }}</span>
+                  <span class="method" :class="verbClass(item.method)">{{ item.method }}</span>
                   <span class="truncate" :title="item.target">{{ item.target }}</span>
                   <span v-if="item.websocket" class="tag">WebSocket</span>
                 </div>
                 <div v-if="item.host" class="muted small">{{ item.host }}</div>
               </td>
               <td class="nowrap">
-                {{ item.app || '–' }}
+                <span v-if="item.protocol" class="proto" :class="{ h2: item.protocol === 'HTTP/2' }">{{ item.protocol }}</span>
+                <span v-else class="muted">–</span>
+                <span v-if="item.tls" class="lock" title="HTTPS">
+                  <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                  <span class="visually-hidden">HTTPS</span>
+                </span>
+              </td>
+              <td class="nowrap">
+                <span v-if="item.app" class="app">{{ item.app }}</span><span v-else class="muted">–</span>
                 <span v-if="item.backend" class="muted"> → {{ item.backend }}</span>
                 <div v-if="item.error" class="err small truncate" :title="item.error">{{ item.error }}</div>
               </td>
-              <td class="num nowrap">{{ millis(item.duration_ms) }}</td>
+              <td class="num nowrap strong" :class="item.websocket ? 't-violet' : timeClass(item.duration_ms)">{{ millis(item.duration_ms) }}</td>
               <td class="num nowrap">{{ bytes(item.bytes_to_client) }}</td>
-              <td class="nowrap mono small">{{ item.client_ip }}</td>
+              <td class="nowrap mono small ip">{{ item.client_ip }}</td>
             </tr>
           </tbody>
         </table>
@@ -73,14 +89,16 @@
       <dl v-if="selected" class="details">
         <div><dt>Status</dt><dd><StatusPill :status="selected.status" /></dd></div>
         <div><dt>Host</dt><dd>{{ selected.host || '–' }}</dd></div>
-        <div><dt>App</dt><dd>{{ selected.app || 'none matched' }}</dd></div>
+        <div><dt>App</dt><dd :class="selected.app ? 'app' : 't-muted'">{{ selected.app || 'none matched' }}</dd></div>
         <div><dt>Backend</dt><dd>{{ selected.backend || '–' }}</dd></div>
         <div><dt>Client IP</dt><dd class="mono">{{ selected.client_ip }}</dd></div>
-        <div><dt>Time taken</dt><dd>{{ millis(selected.duration_ms) }}</dd></div>
+        <div><dt>Time taken</dt><dd class="strong" :class="selected.websocket ? 't-violet' : timeClass(selected.duration_ms)">{{ millis(selected.duration_ms) }}</dd></div>
         <div><dt>Received from client</dt><dd>{{ bytes(selected.bytes_from_client) }}</dd></div>
         <div><dt>Sent to client</dt><dd>{{ bytes(selected.bytes_to_client) }}</dd></div>
-        <div><dt>Attempts</dt><dd>{{ selected.attempts }}</dd></div>
-        <div><dt>WebSocket</dt><dd>{{ selected.websocket ? 'yes' : 'no' }}</dd></div>
+        <div><dt>Attempts</dt><dd :class="{ 't-warn': selected.attempts > 1 }">{{ selected.attempts }}</dd></div>
+        <div><dt>Protocol</dt><dd :class="{ 't-info': selected.protocol === 'HTTP/2' }">{{ selected.protocol || '–' }}</dd></div>
+        <div><dt>Connection</dt><dd :class="selected.tls ? 't-ok' : 't-muted'">{{ selected.tls ? 'HTTPS' : 'Plain HTTP' }}</dd></div>
+        <div><dt>WebSocket</dt><dd :class="selected.websocket ? 't-violet' : 't-muted'">{{ selected.websocket ? 'yes' : 'no' }}</dd></div>
         <div v-if="selected.error" class="wide"><dt>Error</dt><dd class="err">{{ selected.error }}</dd></div>
         <div class="wide"><dt>Path</dt><dd class="mono break">{{ selected.target }}</dd></div>
       </dl>
@@ -98,13 +116,14 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
 import { api, Exchange, RequestsPage } from '@/api'
 import { usePolling } from '@/composables/usePolling'
-import { bytes, clock, dateTime, millis, num } from '@/format'
+import { bytes, clock, dateTime, millis, num, timeClass, verbClass } from '@/format'
 
 const search = ref('')
 const debounced = ref('')
 const status = ref('')
 const app = ref('')
 const method = ref('')
+const protocol = ref('')
 const pageNumber = ref(1)
 const size = ref(25)
 const live = ref(true)
@@ -126,7 +145,7 @@ const statusOptions = [
   { value: 'error', label: 'With error' }
 ]
 
-const filtered = computed(() => !!(debounced.value || status.value || app.value || method.value))
+const filtered = computed(() => !!(debounced.value || status.value || app.value || method.value || protocol.value))
 
 const { data: page, error, refresh } = usePolling<RequestsPage>(
   () =>
@@ -136,13 +155,14 @@ const { data: page, error, refresh } = usePolling<RequestsPage>(
       q: debounced.value,
       status: status.value,
       app: app.value,
-      method: method.value
+      method: method.value,
+      protocol: protocol.value
     }),
   3000,
   live
 )
 
-watch([debounced, status, app, method, size], () => {
+watch([debounced, status, app, method, protocol, size], () => {
   pageNumber.value = 1
   refresh()
 })
@@ -172,11 +192,43 @@ watch(pageNumber, () => refresh())
   min-width: 0;
 }
 
-.method {
-  font-weight: 700;
-  font-size: var(--text-xs);
+.proto {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
   color: var(--ink-2);
+}
+
+.proto.h2 {
+  border-color: rgba(29, 95, 192, 0.4);
+  background: rgba(29, 95, 192, 0.07);
+  color: var(--info-text);
+}
+
+.lock {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 5px;
+  color: var(--ok-text);
+}
+
+.method {
   min-width: 34px;
+}
+
+.app {
+  color: var(--teal-text);
+  font-weight: 600;
+}
+
+.ip {
+  color: var(--ink-2);
+}
+
+.strong {
+  font-weight: 600;
 }
 
 .tag {
@@ -184,8 +236,8 @@ watch(pageNumber, () => refresh())
   font-weight: 600;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  background: rgba(163, 95, 201, 0.12);
-  color: #7d3fa3;
+  background: rgba(122, 59, 176, 0.1);
+  color: var(--violet-text);
 }
 
 .small {
@@ -193,11 +245,11 @@ watch(pageNumber, () => refresh())
 }
 
 .err {
-  color: var(--bad);
+  color: var(--bad-text);
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   padding: 0 20px;
   font-size: var(--text-sm);
 }

@@ -33,14 +33,6 @@
 
     <div class="toolbar">
       <SegmentedControl v-model="view" :options="viewOptions" label="Running or finished" />
-      <input v-model="search" class="input grow" type="search" placeholder="Search name or running task" aria-label="Search" />
-      <select v-model="sort" class="select" aria-label="Order">
-        <option value="activity">Busiest first</option>
-        <option value="done">Most tasks done</option>
-        <option value="name">By name</option>
-      </select>
-      <label class="auto"><input v-model="onlyBusy" type="checkbox" /><span>Only busy</span></label>
-      <label class="auto" title="Each connection runs on a scheduler named HTTP <number> <path>"><input v-model="hideConnections" type="checkbox" /><span>Hide connections</span></label>
     </div>
 
     <p v-if="error" class="problem">{{ error }}</p>
@@ -50,7 +42,7 @@
         v-for="item in paged"
         :key="item.id"
         class="card"
-        :class="{ busy: item.busy_executors > 0, finished: !item.alive }"
+        :class="[stateOf(item), { queued: item.queued_tasks > 0 }]"
         tabindex="0"
         role="button"
         :aria-label="`Open ${item.name || 'scheduler'}`"
@@ -61,37 +53,41 @@
           <div class="card-title">
             <strong :title="item.name">{{ item.name || 'Unnamed' }}</strong>
             <div class="card-tags">
-              <span class="muted small">#{{ item.id }}</span>
+              <span class="id">#{{ item.id }}</span>
               <span v-if="item.virtual_thread" class="tag">virtual threads</span>
               <span v-if="item.is_dynamic" class="tag">dynamic</span>
               <span v-if="isConnection(item)" class="tag">connection</span>
             </div>
           </div>
-          <span class="state" :class="stateOf(item)">{{ stateLabel(item) }}</span>
+          <span class="state" :class="stateOf(item)"><span class="dot" aria-hidden="true" />{{ stateLabel(item) }}</span>
         </header>
 
-        <div v-if="item.alive" class="threads-row">
-          <div class="seats" :aria-label="`${item.busy_executors} of ${item.executors} threads busy`">
-            <span v-for="n in Math.min(item.executors, SEATS)" :key="n" class="seat" :class="{ on: n <= item.busy_executors }" />
-            <span v-if="item.executors > SEATS" class="more">+{{ item.executors - SEATS }}</span>
-            <span v-if="item.executors === 0" class="muted small">no threads yet</span>
+        <div class="card-body">
+          <div v-if="item.alive" class="threads">
+            <div class="threads-label">
+              <span>Threads</span>
+              <span><strong>{{ item.busy_executors }}</strong> of {{ item.executors }} busy</span>
+            </div>
+            <div v-if="item.executors > 0" class="rail" :aria-label="`${item.busy_executors} of ${item.executors} threads busy`">
+              <span v-for="n in railSize(item)" :key="n" class="seg" :class="{ on: n <= railOn(item) }" />
+            </div>
+            <span v-else class="muted small">No threads yet</span>
           </div>
-          <span class="muted small">{{ item.busy_executors }}/{{ item.executors }} busy</span>
-        </div>
 
-        <div class="doing">
-          <template v-if="item.running_tasks.length">
-            <span v-for="(task, i) in item.running_tasks.slice(0, 3)" :key="i" class="chip">{{ task }}</span>
-            <span v-if="item.running_tasks.length > 3" class="muted small">+{{ item.running_tasks.length - 3 }}</span>
-          </template>
-          <span v-else class="muted small">{{ item.alive ? 'Idle' : 'Finished' }}</span>
-        </div>
+          <div class="doing">
+            <template v-if="item.running_tasks.length">
+              <span v-for="(task, i) in item.running_tasks.slice(0, 3)" :key="i" class="chip">{{ task }}</span>
+              <span v-if="item.running_tasks.length > 3" class="more">+{{ item.running_tasks.length - 3 }}</span>
+            </template>
+            <span v-else class="muted small">{{ item.alive ? 'Idle' : 'Finished' }}</span>
+          </div>
 
-        <Sparkline v-if="item.alive" :points="seriesOf(item.id)" :height="30" />
+          <Sparkline v-if="item.alive" class="card-spark" :points="seriesOf(item.id)" :height="34" area />
+        </div>
 
         <dl class="mini">
-          <div><dt>Done</dt><dd>{{ num(item.total_tasks_completed) }}</dd></div>
-          <div :class="{ warn: item.queued_tasks > 0 }"><dt>Waiting</dt><dd>{{ num(item.queued_tasks) }}</dd></div>
+          <div><dt>Done</dt><dd :class="countClass(item.total_tasks_completed, 't-ok')">{{ num(item.total_tasks_completed) }}</dd></div>
+          <div><dt>Waiting</dt><dd :class="countClass(item.queued_tasks, 't-warn')">{{ num(item.queued_tasks) }}</dd></div>
           <div><dt>Busy time</dt><dd>{{ millis(item.total_task_execution_time) }}</dd></div>
           <div><dt>Per task</dt><dd>{{ average(item) }}</dd></div>
         </dl>
@@ -110,12 +106,12 @@
       <p v-if="detailError" class="problem">{{ detailError }}</p>
       <template v-if="detail">
         <div class="tiles">
-          <div><span>State</span><strong>{{ detail.alive ? (busyIn(detail) > 0 ? 'Busy' : 'Idle') : 'Finished' }}</strong></div>
-          <div><span>Threads busy</span><strong>{{ busyIn(detail) }}/{{ (detail.executors || []).length }}</strong><small class="muted">peak {{ detail.peak_executors ?? '–' }}</small></div>
-          <div><span>Done</span><strong>{{ num(detail.total_tasks_completed) }}</strong><small class="muted">{{ num(detail.total_tasks_scheduled) }} scheduled</small></div>
-          <div><span>Canceled</span><strong>{{ num(detail.total_tasks_canceled) }}</strong></div>
-          <div><span>Busy time</span><strong>{{ millis(detail.total_task_execution_time) }}</strong></div>
-          <div><span>Per task</span><strong>{{ average(detail) }}</strong></div>
+          <div><span>State</span><strong :class="detail.alive && busyIn(detail) > 0 ? 't-info' : 't-muted'">{{ detail.alive ? (busyIn(detail) > 0 ? 'Busy' : 'Idle') : 'Finished' }}</strong></div>
+          <div><span>Threads busy</span><strong :class="countClass(busyIn(detail), 't-info')">{{ busyIn(detail) }}/{{ (detail.executors || []).length }}</strong><small class="muted">peak {{ detail.peak_executors ?? '–' }}</small></div>
+          <div><span>Done</span><strong :class="countClass(detail.total_tasks_completed, 't-ok')">{{ num(detail.total_tasks_completed) }}</strong><small class="muted">{{ num(detail.total_tasks_scheduled) }} scheduled</small></div>
+          <div><span>Canceled</span><strong :class="countClass(detail.total_tasks_canceled, 't-warn')">{{ num(detail.total_tasks_canceled) }}</strong></div>
+          <div><span>Busy time</span><strong class="t-info">{{ millis(detail.total_task_execution_time) }}</strong></div>
+          <div><span>Per task</span><strong class="t-info">{{ average(detail) }}</strong></div>
         </div>
 
         <h3 class="section">Threads</h3>
@@ -157,13 +153,13 @@
 
         <h3 class="section">Last tasks done <span class="muted">{{ completed.length }}</span></h3>
         <p v-if="completed.length === 0" class="muted">
-          {{ detail.log_size > 0 ? 'No task finished since the log was turned on.' : 'The task log is off for this scheduler.' }}
+          {{ detail.log_size > 0 ? 'No task finished yet. The tasks are recorded from the first time this scheduler is opened here.' : detail.alive ? 'Recording starts now: the tasks show up as they finish.' : 'This scheduler kept no record of its tasks.' }}
         </p>
         <ul v-else class="bars">
           <li v-for="(task, i) in completed" :key="`${task.id}-${i}`">
             <span class="bar-name" :title="task.name">{{ task.name || 'Unnamed' }}</span>
             <span class="bar-track"><span class="bar-fill" :class="speedOf(task.execution_time)" :style="{ width: barWidth(task.execution_time) }" /></span>
-            <span class="bar-value">{{ task.execution_time === null || task.execution_time === undefined ? '–' : millis(task.execution_time) }}</span>
+            <span class="bar-value" :class="speedOf(task.execution_time)">{{ task.execution_time === null || task.execution_time === undefined ? '–' : millis(task.execution_time) }}</span>
             <span class="bar-time muted small">{{ timeOf(task.start) }}</span>
           </li>
         </ul>
@@ -181,11 +177,11 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
 import { api, SchedulerDetail, Schedulers, SchedulerSummary } from '@/api'
 import { usePolling } from '@/composables/usePolling'
-import { millis, num } from '@/format'
+import { countClass, millis, num } from '@/format'
 
 const INTERVAL = 3000
 const HISTORY = 41 // samples kept: 40 intervals = 2 minutes
-const SEATS = 24 // threads drawn one by one; more are counted
+const SEATS = 24 // segments of the thread rail; with more threads each segment stands for several
 
 /** A small line (or area) of the last values, scaled to its own maximum. */
 const Sparkline = defineComponent({
@@ -213,10 +209,6 @@ const Sparkline = defineComponent({
 })
 
 const view = ref('alive')
-const search = ref('')
-const sort = ref('activity')
-const onlyBusy = ref(false)
-const hideConnections = ref(false)
 const live = ref(true)
 const pageNumber = ref(1)
 const size = ref(24)
@@ -284,22 +276,10 @@ function isConnection(item: SchedulerSummary): boolean {
   return /^HTTP \d+ /.test(item.name || '')
 }
 
+// the busiest first: busy threads, then tasks done in the last interval, then the queue
 const filtered = computed(() => {
   const list = (view.value === 'alive' ? data.value?.alive : data.value?.finished) || []
-  const needle = search.value.trim().toLowerCase()
-  const result = list.filter(
-    s =>
-      (!onlyBusy.value || s.busy_executors > 0) &&
-      (!hideConnections.value || !isConnection(s)) &&
-      (!needle || (s.name || '').toLowerCase().includes(needle) || s.running_tasks.some(t => t.toLowerCase().includes(needle)))
-  )
-  if (sort.value === 'name') {
-    return [...result].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-  }
-  if (sort.value === 'done') {
-    return [...result].sort((a, b) => (b.total_tasks_completed ?? 0) - (a.total_tasks_completed ?? 0))
-  }
-  return [...result].sort(
+  return [...list].sort(
     (a, b) =>
       b.busy_executors - a.busy_executors ||
       (lastRate.get(b.id) ?? 0) - (lastRate.get(a.id) ?? 0) ||
@@ -309,7 +289,7 @@ const filtered = computed(() => {
 })
 
 const paged = computed(() => filtered.value.slice((pageNumber.value - 1) * size.value, pageNumber.value * size.value))
-watch([view, search, onlyBusy, hideConnections, sort, size], () => (pageNumber.value = 1))
+watch([view, size], () => (pageNumber.value = 1))
 
 function stateOf(item: SchedulerSummary): string {
   if (!item.alive) return 'done'
@@ -320,6 +300,17 @@ const STATE_LABELS: Record<string, string> = { done: 'Finished', busy: 'Busy', i
 
 function stateLabel(item: SchedulerSummary): string {
   return STATE_LABELS[stateOf(item)] || ''
+}
+
+/** Segments of the thread rail: one per thread, up to {@link SEATS}. */
+function railSize(item: SchedulerSummary): number {
+  return Math.min(item.executors, SEATS)
+}
+
+/** Lit segments: the busy threads, scaled when there are more threads than segments. */
+function railOn(item: SchedulerSummary): number {
+  if (item.executors <= SEATS) return item.busy_executors
+  return item.busy_executors > 0 ? Math.max(1, Math.round((item.busy_executors / item.executors) * SEATS)) : 0
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -423,7 +414,7 @@ function timeOf(start: unknown): string {
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
   margin: 0;
 }
@@ -447,7 +438,7 @@ function timeOf(start: unknown): string {
   font-weight: 600;
   font-size: var(--text-2xl);
   line-height: 1;
-  color: var(--sign);
+  color: var(--info-text);
 }
 
 .figure .of {
@@ -458,11 +449,12 @@ function timeOf(start: unknown): string {
 
 .figure > span {
   font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--ink-2);
 }
 
 .figure.warn strong {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .meter {
@@ -504,59 +496,75 @@ function timeOf(start: unknown): string {
 :deep(.spark-line) {
   fill: none;
   stroke: var(--sign-raised);
-  stroke-width: 1.6;
+  stroke-width: 2;
   vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
 }
 
 :deep(.spark-area) {
-  fill: rgba(27, 45, 99, 0.12);
+  fill: rgba(27, 45, 99, 0.16);
 }
 
 /* cards */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
 }
 
 .card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  padding: 14px 16px 12px;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  cursor: pointer;
   min-width: 0;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+/* the band on top tells the state at a glance: navy busy, amber with tasks waiting */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: transparent;
+}
+
+.card.busy::before {
+  background: var(--sign);
+}
+
+.card.queued::before {
+  background: var(--warn);
 }
 
 .card:hover {
   border-color: var(--line-strong);
-  box-shadow: 0 6px 18px rgba(15, 30, 74, 0.08);
+  box-shadow: 0 2px 4px rgba(15, 30, 74, 0.12), 0 12px 28px rgba(15, 30, 74, 0.14);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .card:focus-visible {
   outline: none;
-  box-shadow: var(--focus);
-}
-
-.card.busy {
-  border-left: 4px solid var(--sign-raised);
-  padding-left: 13px;
-}
-
-.card.finished {
-  background: var(--surface-2);
+  box-shadow: var(--focus), var(--shadow-card);
 }
 
 .card-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
+  padding: 16px 16px 0;
 }
 
 .card-title {
@@ -565,131 +573,213 @@ function timeOf(start: unknown): string {
 
 .card-title strong {
   display: block;
-  font-size: var(--text-md);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.card.done .card-title strong {
+  color: var(--ink-2);
 }
 
 .card-tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  margin-top: 3px;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.id {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .tag {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line-strong);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink-2);
 }
 
 .state {
   flex: none;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-2);
-  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.state .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--s-none);
 }
 
 .state.busy {
   background: var(--sign);
+  box-shadow: none;
   color: var(--sign-text);
+}
+
+.state.busy .dot {
+  background: var(--signal);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.3);
 }
 
 .state.done {
   background: transparent;
-  border: 1px solid var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.state.done .dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+
+.card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 12px;
+}
+
+.threads-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: var(--text-xs);
+  font-weight: 500;
   color: var(--ink-3);
 }
 
-.threads-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.threads-label strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--info-text);
 }
 
-.seats {
+.rail {
   display: flex;
-  flex-wrap: wrap;
   gap: 3px;
-  align-items: center;
+  height: 10px;
 }
 
-.seat {
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
-  border: 1.5px solid var(--line-strong);
-  background: var(--surface);
+.seg {
+  flex: 1;
+  border-radius: 2px;
+  background: #e1e6ef;
 }
 
-.seat.on {
-  border-color: var(--sign-raised);
-  background: var(--sign-raised);
-  box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.45);
+.seg:first-child {
+  border-radius: 5px 2px 2px 5px;
 }
 
-.more {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--ink-2);
-  margin-left: 3px;
+.seg:last-child {
+  border-radius: 2px 5px 5px 2px;
+}
+
+.seg.on {
+  background: var(--sign);
 }
 
 .doing {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  min-height: 24px;
+  gap: 6px;
+  min-height: 26px;
   align-items: center;
 }
 
 .chip {
   display: inline-block;
   max-width: 100%;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 6px;
-  background: rgba(15, 30, 74, 0.07);
+  background: rgba(125, 211, 252, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(47, 120, 214, 0.2);
   color: var(--sign);
+  font-size: 12.5px;
   font-weight: 500;
-  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.more {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+/* the activity of the last 2 minutes runs edge to edge, sitting on the totals */
+.card-spark {
+  margin: auto -16px -12px;
+  width: calc(100% + 32px);
+}
+
+.card-spark :deep(.spark-area) {
+  fill: rgba(125, 211, 252, 0.3);
+}
+
 .mini {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0;
-  padding-top: 8px;
+  padding: 10px 16px 12px;
+  background: var(--surface-2);
   border-top: 1px solid var(--line);
 }
 
+.mini div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 1px;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+
+.mini div:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+
 .mini dt {
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--ink-3);
 }
 
 .mini dd {
-  margin: 1px 0 0;
-  font-weight: 600;
-  font-size: var(--text-sm);
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mini .warn dd {
-  color: var(--warn);
-}
 
 /* drawer */
 .tiles {
@@ -716,7 +806,6 @@ function timeOf(start: unknown): string {
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 20px;
-  color: var(--sign);
 }
 
 .section {
@@ -851,6 +940,15 @@ function timeOf(start: unknown): string {
   text-align: right;
   font-weight: 600;
   white-space: nowrap;
+  color: var(--ok-text);
+}
+
+.bar-value.medium {
+  color: var(--warn-text);
+}
+
+.bar-value.slow {
+  color: var(--bad-text);
 }
 
 .bar-time {

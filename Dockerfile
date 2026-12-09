@@ -13,6 +13,10 @@
 # The settings live outside the container: /app/config is a folder of the host
 # (Linux: /etc/proxyserver). When that folder has no proxy.json, the default
 # settings (docker/proxy.json) are copied there on start. See README.md, Docker.
+#
+# HTTPS: certbot and openssl are in the image, so an app with "ssl": true gets its
+# certificate from Let's Encrypt by the proxy itself. /etc/letsencrypt points to
+# /app/config/letsencrypt: the certificates stay in the host folder too.
 
 FROM eclipse-temurin:25-jre
 
@@ -28,10 +32,12 @@ WORKDIR /app
 # ignores its relative library path, so the JDK's lib folders go to ld.so.conf.
 RUN groupadd --system --gid 10001 proxyserver \
     && useradd --system --uid 10001 --gid proxyserver --home-dir /app --shell /usr/sbin/nologin proxyserver \
-    && mkdir -p /app/config \
-    && chown proxyserver:proxyserver /app/config \
+    && mkdir -p /app/config /var/lib/letsencrypt /var/log/letsencrypt \
+    && chown proxyserver:proxyserver /app/config /var/lib/letsencrypt /var/log/letsencrypt \
     && apt-get update \
-    && apt-get install -y --no-install-recommends libcap2-bin \
+    && apt-get install -y --no-install-recommends libcap2-bin certbot openssl \
+    && rm -rf /etc/letsencrypt \
+    && ln -s /app/config/letsencrypt /etc/letsencrypt \
     && setcap 'cap_net_bind_service=+ep' "$(readlink -f "$JAVA_HOME/bin/java")" \
     && printf '%s\n' "$JAVA_HOME/lib" "$JAVA_HOME/lib/server" > /etc/ld.so.conf.d/java.conf \
     && ldconfig \
@@ -52,15 +58,17 @@ ENV PROXY_CONFIG=/app/config/proxy.json \
     JAVA_OPTS="-XX:MaxRAMPercentage=75" \
     HEALTH_PORT=80
 
-# 80 = proxy and panel (documentation only: with --network host nothing is published)
-EXPOSE 80
+# 80 = proxy and panel, 443 = HTTPS of the apps with ssl
+# (documentation only: with --network host nothing is published)
+EXPOSE 80 443
 
 # Healthy while the proxy port accepts connections (HEALTH_PORT = "port" of the settings)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${HEALTH_PORT}' || exit 1
 
+# The folder of the certificates (/etc/letsencrypt) is created in the host folder first.
 # Settings file: the argument of docker run (docker run ... proxyserver /app/config/other.json),
 # else $PROXY_CONFIG (-e PROXY_CONFIG=...), else /app/config/proxy.json. When it does not
 # exist it is created from the default settings; then java runs in place of the shell
 # (exec), so docker stop (SIGTERM) reaches the proxy and it stops gracefully.
-ENTRYPOINT ["/bin/sh", "-c", "CONFIG=\"${1:-$PROXY_CONFIG}\"; if [ ! -f \"$CONFIG\" ]; then if cp /app/proxy.default.json \"$CONFIG\" 2>/dev/null; then echo \"Created $CONFIG with the default settings: edit it in the host folder.\"; else echo \"Settings file not found: $CONFIG. Put it in the host folder mounted on /app/config, or let uid $(id -u) write there.\" >&2; exit 1; fi; fi; exec java $JAVA_OPTS -jar /app/ProxyServer.jar \"$CONFIG\"", "proxyserver"]
+ENTRYPOINT ["/bin/sh", "-c", "mkdir -p /app/config/letsencrypt 2>/dev/null; CONFIG=\"${1:-$PROXY_CONFIG}\"; if [ ! -f \"$CONFIG\" ]; then if cp /app/proxy.default.json \"$CONFIG\" 2>/dev/null; then echo \"Created $CONFIG with the default settings: edit it in the host folder.\"; else echo \"Settings file not found: $CONFIG. Put it in the host folder mounted on /app/config, or let uid $(id -u) write there.\" >&2; exit 1; fi; fi; exec java $JAVA_OPTS -jar /app/ProxyServer.jar \"$CONFIG\"", "proxyserver"]

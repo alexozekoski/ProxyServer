@@ -24,10 +24,10 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
   margin: 0;
-  letter-spacing: 0.005em;
+  letter-spacing: 0;
 }
 
 button,
@@ -39,7 +39,7 @@ textarea {
 }
 
 a {
-  color: var(--sign);
+  color: var(--info-text);
 }
 
 :focus-visible {
@@ -64,9 +64,11 @@ code,
   border-radius: var(--radius-control);
   border: 1px solid var(--line-strong);
   background: var(--surface);
+  color: var(--ink);
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
 }
 
 .btn:hover {
@@ -166,6 +168,87 @@ table.data th.num {
 
 .muted {
   color: var(--ink-3);
+}
+
+/* colored text: one meaning per color on every screen (see format.ts) */
+.t-ok {
+  color: var(--ok-text);
+}
+
+.t-warn {
+  color: var(--warn-text);
+}
+
+.t-bad {
+  color: var(--bad-text);
+}
+
+.t-info {
+  color: var(--info-text);
+}
+
+.t-violet {
+  color: var(--violet-text);
+}
+
+.t-teal {
+  color: var(--teal-text);
+}
+
+.t-muted {
+  color: var(--ink-3);
+}
+
+/* status codes, by class */
+.code-s1xx {
+  color: var(--violet-text);
+}
+
+.code-s2xx {
+  color: var(--ok-text);
+}
+
+.code-s3xx {
+  color: var(--info-text);
+}
+
+.code-s4xx {
+  color: var(--warn-text);
+}
+
+.code-s5xx {
+  color: var(--bad-text);
+}
+
+.code-none {
+  color: var(--ink-3);
+}
+
+/* HTTP methods */
+.verb {
+  font-weight: 700;
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+}
+
+.verb-get {
+  color: var(--info-text);
+}
+
+.verb-post {
+  color: var(--ok-text);
+}
+
+.verb-put {
+  color: var(--warn-text);
+}
+
+.verb-delete {
+  color: var(--bad-text);
+}
+
+.verb-other {
+  color: var(--violet-text);
 }
 
 .nowrap {

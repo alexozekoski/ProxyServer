@@ -80,7 +80,7 @@
             <tbody>
               <tr v-for="(app, i) in apps" :key="i">
                 <td>
-                  <strong>{{ app.name || `app-${i + 1}` }}</strong>
+                  <strong class="app-name">{{ app.name || `app-${i + 1}` }}</strong>
                   <div v-if="app.ssl" class="small https">HTTPS {{ app.ssl === true || !app.ssl.key_store ? '(certbot)' : '(own keystore)' }}</div>
                 </td>
                 <td>
@@ -140,7 +140,7 @@
         <div class="stack">
           <PanelCard title="Panel access" subtitle="The user and password are only in the file">
             <dl class="kv">
-              <div><dt>Address</dt><dd>{{ panelHost ? `${panelHost}.<IP or domain>` : 'off' }}</dd></div>
+              <div><dt>Address</dt><dd :class="panelHost ? 't-info' : 't-muted'">{{ panelHost ? `${panelHost}.<IP or domain>` : 'off' }}</dd></div>
               <div v-if="adminPort"><dt>Own port</dt><dd>{{ adminPort }}</dd></div>
               <div><dt>Allowed addresses</dt><dd>{{ allowList.length ? allowList.join(', ') : 'Any address' }}</dd></div>
               <div v-if="config.admin && config.admin.session_timeout"><dt>Login lasts</dt><dd>{{ duration(config.admin.session_timeout) }}</dd></div>
@@ -157,7 +157,7 @@
           </PanelCard>
           <PanelCard title="Log files">
             <dl class="kv">
-              <div><dt>State</dt><dd>{{ config.log_files && config.log_files.enabled ? 'On' : 'Off' }}</dd></div>
+              <div><dt>State</dt><dd :class="config.log_files && config.log_files.enabled ? 't-ok' : 't-muted'">{{ config.log_files && config.log_files.enabled ? 'On' : 'Off' }}</dd></div>
               <div><dt>Folder</dt><dd class="mono">{{ (config.log_files && config.log_files.folder) || 'logs' }}</dd></div>
               <div><dt>Kept for</dt><dd>{{ keepDaysText }}</dd></div>
             </dl>
@@ -359,15 +359,15 @@ async function save(password: string) {
 .notice {
   font-weight: 600;
   font-size: var(--text-sm);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .notice.warn {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
 }
 
@@ -426,6 +426,11 @@ async function save(password: string) {
 
 .domain {
   font-weight: 600;
+  color: var(--info-text);
+}
+
+.app-name {
+  color: var(--teal-text);
 }
 
 .path-prefix {
@@ -433,7 +438,7 @@ async function save(password: string) {
 }
 
 .https {
-  color: var(--sign);
+  color: var(--ok-text);
   font-weight: 600;
 }
 
@@ -446,7 +451,7 @@ async function save(password: string) {
 }
 
 .arrow {
-  color: var(--sign);
+  color: var(--info-text);
   font-weight: 700;
 }
 

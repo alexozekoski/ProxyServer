@@ -66,7 +66,21 @@ const label = computed(() => {
   box-shadow: 0 0 0 3px rgba(207, 63, 63, 0.22);
 }
 
+.up .label {
+  color: var(--ok-text);
+}
+
+.full .label,
+.draining .label {
+  color: var(--warn-text);
+}
+
+.down .label {
+  color: var(--bad-text);
+}
+
 .label {
+  font-weight: 600;
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;

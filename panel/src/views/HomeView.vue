@@ -18,7 +18,7 @@
         >
           <span class="swatch" :style="{ background: item.color }" aria-hidden="true" />
           <span class="chip-label">{{ item.label }}</span>
-          <span class="chip-value">{{ num(item.value) }}</span>
+          <span class="chip-value" :class="`code-${item.key}`">{{ num(item.value) }}</span>
           <span class="chip-share">{{ item.share }}</span>
         </button>
       </div>
@@ -31,7 +31,7 @@
       <PanelCard title="Response time" subtitle="Average and 95th percentile per interval">
         <template #actions>
           <div class="line-legend">
-            <span><i class="line avg" aria-hidden="true" />Average <strong>{{ millis(metrics?.totals.avg_ms) }}</strong></span>
+            <span><i class="line avg" aria-hidden="true" />Average <strong :class="timeClass(metrics?.totals.avg_ms)">{{ millis(metrics?.totals.avg_ms) }}</strong></span>
             <span><i class="line p95" aria-hidden="true" />95th percentile</span>
           </div>
         </template>
@@ -63,18 +63,18 @@
 
     <PanelCard v-if="status" title="Since the proxy started" :subtitle="`Up ${duration(status.uptime_ms)}, started ${dateTime(status.started_at)}`">
       <dl class="facts">
-        <div><dt>Requests</dt><dd>{{ num(status.total_requests) }}</dd></div>
-        <div><dt>WebSockets</dt><dd>{{ num(status.total_websockets) }}</dd></div>
-        <div :class="{ alert: status.total_bad_gateway > 0 }"><dt>Bad gateway (502)</dt><dd>{{ num(status.total_bad_gateway) }}</dd></div>
-        <div :class="{ alert: status.total_no_backend > 0 }"><dt>No backend (503)</dt><dd>{{ num(status.total_no_backend) }}</dd></div>
-        <div :class="{ alert: status.total_gateway_timeout > 0 }"><dt>Timeouts (504)</dt><dd>{{ num(status.total_gateway_timeout) }}</dd></div>
-        <div><dt>No app for the host</dt><dd>{{ num(status.total_no_app) }}</dd></div>
-        <div><dt>Retries</dt><dd>{{ num(status.total_retries) }}</dd></div>
-        <div><dt>Queued</dt><dd>{{ num(status.total_queued) }}</dd></div>
-        <div><dt>Queue timeouts</dt><dd>{{ num(status.total_queue_timeouts) }}</dd></div>
-        <div><dt>Redirects to HTTPS</dt><dd>{{ num(status.total_redirects) }}</dd></div>
-        <div><dt>Settings reloads</dt><dd>{{ num(status.total_reloads) }}</dd></div>
-        <div><dt>Trusted clients</dt><dd>{{ num(status.total_trusted) }}</dd></div>
+        <div><dt>Requests</dt><dd class="t-info">{{ num(status.total_requests) }}</dd></div>
+        <div><dt>WebSockets</dt><dd :class="countClass(status.total_websockets, 't-info')">{{ num(status.total_websockets) }}</dd></div>
+        <div><dt>Bad gateway (502)</dt><dd :class="countClass(status.total_bad_gateway)">{{ num(status.total_bad_gateway) }}</dd></div>
+        <div><dt>No backend (503)</dt><dd :class="countClass(status.total_no_backend)">{{ num(status.total_no_backend) }}</dd></div>
+        <div><dt>Timeouts (504)</dt><dd :class="countClass(status.total_gateway_timeout)">{{ num(status.total_gateway_timeout) }}</dd></div>
+        <div><dt>No app for the host</dt><dd :class="countClass(status.total_no_app, 't-warn')">{{ num(status.total_no_app) }}</dd></div>
+        <div><dt>Retries</dt><dd :class="countClass(status.total_retries, 't-warn')">{{ num(status.total_retries) }}</dd></div>
+        <div><dt>Queued</dt><dd :class="countClass(status.total_queued, 't-warn')">{{ num(status.total_queued) }}</dd></div>
+        <div><dt>Queue timeouts</dt><dd :class="countClass(status.total_queue_timeouts)">{{ num(status.total_queue_timeouts) }}</dd></div>
+        <div><dt>Redirects to HTTPS</dt><dd :class="countClass(status.total_redirects, 't-info')">{{ num(status.total_redirects) }}</dd></div>
+        <div><dt>Settings reloads</dt><dd :class="countClass(status.total_reloads, 't-info')">{{ num(status.total_reloads) }}</dd></div>
+        <div><dt>Trusted clients</dt><dd :class="countClass(status.total_trusted, 't-ok')">{{ num(status.total_trusted) }}</dd></div>
       </dl>
     </PanelCard>
   </div>
@@ -92,7 +92,7 @@ import RouteSign from '@/components/routes/RouteSign.vue'
 import { aggregate } from '@/components/charts/setup'
 import { api, Backend, Metrics, Status } from '@/api'
 import { usePolling } from '@/composables/usePolling'
-import { dateTime, duration, millis, num, STATUS_CLASSES, StatusKey } from '@/format'
+import { countClass, dateTime, duration, millis, num, STATUS_CLASSES, StatusKey, timeClass } from '@/format'
 
 const status = inject<Ref<Status | null>>('status', ref(null))
 
@@ -207,7 +207,7 @@ function backendsOf(names: string[]): Backend[] {
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
 }
 
@@ -276,9 +276,6 @@ function backendsOf(names: string[]): Backend[] {
   font-size: 22px;
 }
 
-.facts .alert dd {
-  color: var(--bad);
-}
 
 @media (max-width: 1100px) {
   .pair {

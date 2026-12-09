@@ -109,7 +109,12 @@ async function signOut() {
 }
 
 .live strong {
-  color: var(--ink);
+  color: var(--info-text);
+  font-weight: 700;
+}
+
+.live.down {
+  color: var(--bad-text);
   font-weight: 600;
 }
 

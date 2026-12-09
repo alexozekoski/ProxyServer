@@ -72,7 +72,7 @@
                 <strong class="mono">{{ file.name }}</strong>
                 <span v-if="file.current" class="today">today</span>
               </td>
-              <td class="num">{{ bytes(file.size) }}</td>
+              <td class="num t-info">{{ bytes(file.size) }}</td>
               <td class="muted">{{ dateTime(file.modified) }}</td>
               <td class="muted small">{{ deletedOn(file.name) }}</td>
               <td class="num actions">
@@ -243,7 +243,7 @@ const viewing = ref<string | null>(null)
 .state.on {
   background: rgba(46, 156, 106, 0.12);
   border-color: rgba(46, 156, 106, 0.4);
-  color: #1f7a51;
+  color: var(--ok-text);
 }
 
 .settings {
@@ -297,7 +297,7 @@ const viewing = ref<string | null>(null)
 }
 
 .ok {
-  color: var(--ok);
+  color: var(--ok-text);
   font-weight: 600;
 }
 
@@ -306,7 +306,7 @@ const viewing = ref<string | null>(null)
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
 }
 
@@ -334,9 +334,12 @@ const viewing = ref<string | null>(null)
 
 .today {
   margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(26, 127, 80, 0.1);
   font-size: 11px;
   font-weight: 700;
-  color: var(--sign);
+  color: var(--ok-text);
 }
 
 .actions {
@@ -346,6 +349,6 @@ const viewing = ref<string | null>(null)
 .actions .btn {
   height: 30px;
   text-decoration: none;
-  color: var(--ink);
+  color: var(--info-text);
 }
 </style>

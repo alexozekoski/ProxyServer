@@ -226,12 +226,31 @@ public final class PanelHistory {
      * @return the page, with the total that matched
      */
     public synchronized JsonObject requests(int page, int size, String query, String status, String app, String method) {
+        return requests(page, size, query, status, app, method, null);
+    }
+
+    /**
+     * Returns a page of the requests, newest first, filtered also by protocol.
+     *
+     * @param page page number, from 1
+     * @param size requests per page
+     * @param query text in the path, host, client IP, app, backend, error or
+     * method, or {@code null}
+     * @param status {@code 2xx}... , {@code none}, {@code error}, or {@code null}
+     * @param app app name, or {@code null}
+     * @param method HTTP method, or {@code null}
+     * @param protocol {@code HTTP/1.1}, {@code HTTP/2}, {@code websocket},
+     * {@code https}, {@code http}, or {@code null}
+     * @return the page, with the total that matched
+     */
+    public synchronized JsonObject requests(int page, int size, String query, String status, String app, String method, String protocol) {
         int perPage = Math.max(1, Math.min(200, size));
         int from = (Math.max(1, page) - 1) * perPage;
         String needle = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
         JsonArray items = new JsonArray();
         TreeSet<String> appNames = new TreeSet<>();
         TreeSet<String> methods = new TreeSet<>();
+        TreeSet<String> protocols = new TreeSet<>();
         int matched = 0;
         for (JsonObject item : requests) {
             String itemApp = text(item, "app");
@@ -242,7 +261,11 @@ public final class PanelHistory {
             if (itemMethod != null) {
                 methods.add(itemMethod);
             }
-            if (!matches(item, needle, status, app, method)) {
+            String itemProtocol = text(item, "protocol");
+            if (itemProtocol != null) {
+                protocols.add(itemProtocol);
+            }
+            if (!matches(item, needle, status, app, method) || !protocolMatches(item, protocol)) {
                 continue;
             }
             if (matched >= from && items.size() < perPage) {
@@ -263,7 +286,28 @@ public final class PanelHistory {
         JsonArray methodList = new JsonArray();
         methods.forEach(methodList::add);
         json.add("methods", methodList);
+        JsonArray protocolList = new JsonArray();
+        protocols.forEach(protocolList::add);
+        json.add("protocols", protocolList);
         return json;
+    }
+
+    private static boolean protocolMatches(JsonObject item, String protocol) {
+        if (protocol == null || protocol.isBlank()) {
+            return true;
+        }
+        boolean websocket = item.has("websocket") && !item.get("websocket").isJsonNull() && item.get("websocket").getAsBoolean();
+        boolean tls = item.has("tls") && !item.get("tls").isJsonNull() && item.get("tls").getAsBoolean();
+        switch (protocol) {
+            case "websocket":
+                return websocket;
+            case "https":
+                return tls;
+            case "http":
+                return !tls;
+            default:
+                return protocol.equalsIgnoreCase(text(item, "protocol"));
+        }
     }
 
     private static boolean matches(JsonObject item, String needle, String status, String app, String method) {

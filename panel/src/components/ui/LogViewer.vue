@@ -8,7 +8,7 @@
       <button class="btn" type="button" @click="load">Refresh</button>
     </div>
     <p v-if="error" class="problem">{{ error }}</p>
-    <pre ref="box" class="lines" :style="{ height }"><code v-for="(line, i) in data?.lines || []" :key="i" :class="lineClass(line)">{{ line }}
+    <pre ref="box" class="lines" :style="{ height }"><code v-for="(line, i) in data?.lines || []" :key="i" :class="lineClass(line)"><span v-for="(part, j) in parts(line)" :key="j" :class="part.c">{{ part.t }}</span>
 </code><span v-if="data && data.lines.length === 0" class="empty-lines">{{ search ? 'No line contains this text.' : 'No lines yet.' }}</span></pre>
     <div v-if="data" class="viewer-foot">
       <span class="muted small">{{ num(data.total) }} lines{{ search ? ' match' : '' }}</span>
@@ -24,7 +24,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { LogLines } from '@/api'
-import { num } from '@/format'
+import { num, statusClass } from '@/format'
 
 const props = withDefaults(
   defineProps<{
@@ -100,14 +100,61 @@ onBeforeUnmount(() => {
   window.clearTimeout(searchTimer)
 })
 
-/** Errors in red, client errors and warnings in amber. */
+interface Part {
+  t: string
+  c?: string
+}
+
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:\d{2}|Z)?/
+// 189.6.234.15 "GET /login HTTP/2" 200 2790 7ms whatsapp -> 127.0.0.1:8000 (error)
+const ACCESS = /^(\S+) "([A-Z]+) (\S+)(?: ([^"]+))?" (-?\d+) (\d+) (\d+ms)(?: ([^\s(]+))?(?: -> (\S+))?(?: \((.*)\))?$/
+
+function verbTone(method: string): string {
+  return method === 'GET' ? 'v-get' : method === 'POST' ? 'v-post' : method === 'PUT' || method === 'PATCH' ? 'v-put' : method === 'DELETE' ? 'v-delete' : 'v-other'
+}
+
+/**
+ * The pieces of a line, each with its color: the time, [err], and in the
+ * request lines the client, method, path, protocol, status, size, time taken,
+ * app and backend.
+ */
+function parts(line: string): Part[] {
+  const out: Part[] = []
+  let rest = line
+  const time = TIME.exec(rest)
+  if (time) {
+    out.push({ t: time[0], c: 'p-time' })
+    rest = rest.slice(time[0].length)
+  }
+  if (rest.startsWith(' [err] ')) {
+    out.push({ t: ' ' }, { t: '[err]', c: 'p-err' }, { t: ' ' })
+    out.push({ t: rest.slice(7) })
+    return out
+  }
+  const space = rest.startsWith(' ') ? ' ' : ''
+  const body = rest.slice(space.length)
+  const m = ACCESS.exec(body)
+  if (!m) {
+    out.push({ t: rest })
+    return out
+  }
+  const [, ip, method, target, protocol, status, size, took, app, backend, error] = m
+  const ms = parseInt(took, 10)
+  if (space) out.push({ t: space })
+  out.push({ t: ip, c: 'p-ip' }, { t: ' "' }, { t: method, c: `p-verb ${verbTone(method)}` }, { t: ' ' }, { t: target, c: 'p-path' })
+  if (protocol) out.push({ t: ' ' }, { t: protocol, c: 'p-proto' })
+  out.push({ t: '" ' }, { t: status, c: `p-status p-${statusClass(Number(status))}` }, { t: ' ' }, { t: size, c: 'p-dim' }, { t: ' ' })
+  out.push({ t: took, c: ms > 2000 ? 'p-slow' : ms > 500 ? 'p-medium' : 'p-fast' })
+  if (app) out.push({ t: ' ' }, { t: app, c: 'p-app' })
+  if (backend) out.push({ t: ' -> ', c: 'p-dim' }, { t: backend, c: 'p-backend' })
+  if (error) out.push({ t: ` (${error})`, c: 'p-error-text' })
+  return out
+}
+
+/** Errors in red and warnings in amber; the request lines are colored piece by piece. */
 function lineClass(line: string): string {
   if (line.includes(' [err] ') || /Exception|Error:/.test(line)) return 'bad'
-  const match = /" (\d{3}) /.exec(line)
-  if (match) {
-    const code = Number(match[1])
-    return code >= 500 ? 'bad' : code >= 400 ? 'warn' : ''
-  }
+  if (/" -?\d+ \d+ \d+ms/.test(line)) return '' // a request line: its pieces have their own colors
   return /\bWARN|Warning/i.test(line) ? 'warn' : ''
 }
 
@@ -136,7 +183,7 @@ defineExpose({ load })
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
 }
 
@@ -162,6 +209,103 @@ defineExpose({ load })
 }
 
 .lines .bad {
+  color: #ff8a80;
+}
+
+/* the pieces of a line (on the dark background) */
+.p-time {
+  color: #7f8fb5;
+}
+
+.p-err {
+  color: #ff8a80;
+  font-weight: 700;
+}
+
+.p-ip {
+  color: #8fd3ff;
+}
+
+.p-verb {
+  font-weight: 700;
+}
+
+.v-get {
+  color: #7cb7ff;
+}
+
+.v-post {
+  color: #6fdc9f;
+}
+
+.v-put {
+  color: #f0b45a;
+}
+
+.v-delete {
+  color: #ff8a80;
+}
+
+.v-other {
+  color: #c9a2f0;
+}
+
+.p-path {
+  color: #eef3fc;
+}
+
+.p-proto,
+.p-dim {
+  color: #8d9bbd;
+}
+
+.p-status {
+  font-weight: 700;
+}
+
+.p-s1xx {
+  color: #c9a2f0;
+}
+
+.p-s2xx {
+  color: #6fdc9f;
+}
+
+.p-s3xx {
+  color: #7cb7ff;
+}
+
+.p-s4xx {
+  color: #f0b45a;
+}
+
+.p-s5xx,
+.p-none {
+  color: #ff8a80;
+}
+
+.p-fast {
+  color: #6fdc9f;
+}
+
+.p-medium {
+  color: #f0b45a;
+}
+
+.p-slow {
+  color: #ff8a80;
+}
+
+.p-app {
+  color: #5fd4c4;
+  font-weight: 600;
+}
+
+.p-backend {
+  color: #b9c6e4;
+}
+
+.p-error-text {
   color: #ff8a80;
 }
 

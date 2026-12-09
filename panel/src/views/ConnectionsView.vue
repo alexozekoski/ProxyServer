@@ -32,14 +32,14 @@
               <td><span class="kind" :class="item.kind">{{ kindLabel(item.kind) }}</span><span v-if="item.tls" class="tls">TLS</span></td>
               <td class="mono small nowrap">{{ item.ip }}</td>
               <td>
-                <div v-if="item.path" class="truncate"><strong class="method">{{ item.method }}</strong> {{ item.path }}</div>
+                <div v-if="item.path" class="truncate"><strong :class="verbClass(item.method)">{{ item.method }}</strong> {{ item.path }}</div>
                 <div v-else class="muted">Waiting for a request</div>
                 <div v-if="item.host" class="muted small">{{ item.host }}</div>
               </td>
               <td class="num">{{ item.server_port }}</td>
-              <td class="num nowrap">{{ duration(item.duration_ms) }}</td>
+              <td class="num nowrap t-info">{{ duration(item.duration_ms) }}</td>
               <td class="num">{{ num(item.requests) }}</td>
-              <td class="num">{{ item.status > 0 ? item.status : '–' }}</td>
+              <td class="num strong" :class="codeClass(item.status)">{{ item.status > 0 ? item.status : '–' }}</td>
             </tr>
           </tbody>
         </table>
@@ -61,13 +61,13 @@
               <td><span class="kind" :class="item.kind">{{ kindLabel(item.kind) }}</span><span v-if="item.tls" class="tls">TLS</span></td>
               <td class="mono small nowrap">{{ item.address }}</td>
               <td>
-                <div v-if="item.path" class="truncate"><strong class="method">{{ item.method }}</strong> {{ item.path }} <span v-if="item.status > 0" class="muted">{{ item.status }}</span></div>
+                <div v-if="item.path" class="truncate"><strong :class="verbClass(item.method)">{{ item.method }}</strong> {{ item.path }} <strong v-if="item.status > 0" :class="codeClass(item.status)">{{ item.status }}</strong></div>
                 <div v-else class="muted">No request</div>
               </td>
               <td class="nowrap muted">{{ clock(item.closed_at) }}</td>
-              <td class="num nowrap">{{ duration(item.duration) }}</td>
+              <td class="num nowrap t-info">{{ duration(item.duration) }}</td>
               <td class="num">{{ num(item.requests) }}</td>
-              <td>{{ outcomeLabel(item.outcome) }}</td>
+              <td class="strong" :class="outcomeClass(item.outcome)">{{ outcomeLabel(item.outcome) }}</td>
             </tr>
           </tbody>
         </table>
@@ -91,7 +91,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { api, ConnectionKind, Connections } from '@/api'
 import { usePolling } from '@/composables/usePolling'
-import { clock, duration, num } from '@/format'
+import { clock, codeClass, duration, num, verbClass } from '@/format'
 
 const view = ref('open')
 const kind = ref('')
@@ -117,6 +117,13 @@ function kindLabel(value: ConnectionKind): string {
 function outcomeLabel(value: string): string {
   const text = (value || '').toLowerCase().replace(/_/g, ' ')
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : '–'
+}
+
+/** Served and closed in green, refused by a limit in amber, refused because the server was busy in red. */
+function outcomeClass(value: string): string {
+  if (value === 'CLOSED') return 't-ok'
+  if (value === 'BUSY') return 't-bad'
+  return value ? 't-warn' : 't-muted'
 }
 
 function count(list: { kind: ConnectionKind }[], k: string) {
@@ -182,25 +189,26 @@ watch([view, kind, search, port, size], () => (pageNumber.value = 1))
 }
 
 .kind.http2 {
-  border-color: rgba(47, 120, 214, 0.45);
-  color: #225da8;
+  border-color: rgba(29, 95, 192, 0.4);
+  background: rgba(29, 95, 192, 0.07);
+  color: var(--info-text);
 }
 
 .kind.websocket {
-  border-color: rgba(163, 95, 201, 0.45);
-  color: #7d3fa3;
+  border-color: rgba(122, 59, 176, 0.4);
+  background: rgba(122, 59, 176, 0.08);
+  color: var(--violet-text);
 }
 
 .tls {
   margin-left: 6px;
   font-size: 11px;
-  color: var(--ink-3);
-  font-weight: 600;
+  color: var(--ok-text);
+  font-weight: 700;
 }
 
-.method {
-  font-size: var(--text-xs);
-  color: var(--ink-2);
+.strong {
+  font-weight: 600;
 }
 
 .small {
@@ -208,7 +216,7 @@ watch([view, kind, search, port, size], () => (pageNumber.value = 1))
 }
 
 .problem {
-  color: var(--bad);
+  color: var(--bad-text);
   font-size: var(--text-sm);
   margin: 0;
 }

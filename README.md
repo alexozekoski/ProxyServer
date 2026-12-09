@@ -173,11 +173,13 @@ Proxy started with C:\...\ProxyServer\dist\proxy.json
          on this machine: http://painel.localhost:8080/
   App app: any host / -> http://127.0.0.1:3000 (least_connections)
 Press Ctrl+C to stop.
-127.0.0.1 "GET /index.html" 200 15 17ms app -> 127.0.0.1:3000
+127.0.0.1 "GET /index.html HTTP/1.1" 200 15 17ms app -> 127.0.0.1:3000
 ```
 
-- Each request writes one log line (client, method and path, status, bytes,
-  time, app and backend).
+- Each request writes one log line (client, method, path and protocol
+  between the client and the proxy, status, bytes, time, app and backend).
+  Browsers use HTTP/2 only over HTTPS: on plain `http://` they always use
+  HTTP/1.1.
 - What is printed is also saved to daily files (`logs/console-<day>.log`,
   kept 7 days), see [Log files and the terminal](#log-files-and-the-terminal).
 - **Ctrl+C** (or SIGTERM / `docker stop`) stops the proxy gracefully: no new
@@ -364,6 +366,7 @@ listens, so no extra port has to be opened.
 | On the machine running the proxy | `http://painel.localhost:8080/` (`*.localhost` always points to the machine itself) |
 | Server with a domain | `http://painel.example.com/`. Create a DNS record for `painel.example.com` (or `*.example.com`) pointing to the server |
 | Server with only an IP | `http://painel.203.0.113.10.nip.io/`. A name such as `painel.203.0.113.10` does not resolve by itself, so use a wildcard DNS service (`nip.io`, `sslip.io`) or a line in your hosts file: `203.0.113.10 painel.myserver` |
+| The IP of the server itself | `"host": "203.0.113.10"`: `http://203.0.113.10/` opens the panel (a value with a dot is a whole address, not a prefix). The apps then answer by their domains only |
 
 Do not give an app a domain that starts with the panel prefix: the panel
 answers first.
@@ -390,10 +393,12 @@ answers first.
 |---|---|
 | Home | requests per minute by status class, response time (average and 95th percentile) and the busiest apps, for the last hour, 6 hours or 24 hours |
 | Routes | each app: its domains, path, backends and balancer, or its folder and cache |
-| Requests | the last 10,000 requests, with pagination and filters (text, status class, app, method) and the details of each one |
+| Requests | the last 10,000 requests, with pagination and filters (text, status class, app, method, protocol: HTTP/1.1, HTTP/2, WebSocket, HTTPS or plain HTTP) and the details of each one |
 | Connections | open connections split into HTTP, HTTP/2 and WebSocket, plus the last 500 closed ones, with filters |
-| Server | the HTTP and HTTPS ports: open connections (HTTP, WebSocket, HTTP/2, idle, waiting), totals since the start, limits, timeouts, TLS; the machine and Java (CPU, memory, disks, garbage collection); and every thread of the JVM, by state, with its stack |
-| Schedulers | tasks per second, busy threads and waiting tasks now; a card per scheduler with its threads (busy ones filled), what it is doing, its activity of the last 2 minutes and its totals; the last 50 finished ones; in the details, the threads, the queue and the last tasks done as bars of their time |
+| Server | the HTTP and HTTPS ports: open connections (HTTP, WebSocket, HTTP/2, idle, waiting), totals since the start, limits, timeouts, TLS |
+| Java | the machine and the JVM: CPU, memory, swap, disks, heap, garbage collection, uptime, Java version and process |
+| Threads | every thread of the JVM, most CPU first, filtered by state, with its stack and the lock it waits on |
+| Schedulers | tasks per second, busy threads and waiting tasks now; a card per scheduler with its threads (busy ones filled), what it is doing, its activity of the last 2 minutes and its totals; the last 50 finished ones, with a single filter: running or finished; in the details, the threads, the queue and the last 30 tasks done as bars of their time (recorded from the first time the scheduler is opened) |
 | Certificates | the certificates of the HTTPS apps |
 | Terminal | what the program prints, live (follows the end of the file of today); the settings of the terminal files and when the cleanup last ran; the files of the other days to read with search and pagination or download |
 | Log files | the same for the request log files: on or off, days kept, read, download |
@@ -466,7 +471,7 @@ is also saved with its time; lines of the error stream are marked `[err]`:
 
 ```
 2026-12-08T19:10:28.820 Proxy started with /etc/proxyserver/proxy.json
-2026-12-08T19:10:32.741 127.0.0.1 "GET /js/app.js" 200 15 4ms site
+2026-12-08T19:10:32.741 189.6.234.15 "GET /js/app.js HTTP/2" 200 15 4ms site
 2026-12-08T19:10:48.545 [err] Invalid settings in ...
 ```
 
@@ -479,7 +484,7 @@ request, from the access log.
 files` service, which writes it to the open file of the day:
 
 ```
-2026-12-08T17:14:02.123-03:00 127.0.0.1 "GET /v1/item1.json" 200 9 1ms api -> 127.0.0.1:13003
+2026-12-08T17:14:02.123-03:00 189.6.234.15 "GET /v1/item1.json HTTP/2" 200 9 1ms api -> 127.0.0.1:13003
 ```
 
 **Cleanup**: the `Log cleanup` service deletes the files older than
@@ -496,7 +501,7 @@ Settings screen) needs no restart.
 ## Developing the panel
 
 The panel is a Vue CLI project in `panel` (Vue 3, TypeScript, vue-router,
-Chart.js; the Barlow fonts are bundled, nothing loads from a CDN).
+Chart.js; the Roboto font is bundled, nothing loads from a CDN).
 
 ```
 cd panel
@@ -547,8 +552,8 @@ to three others.
 | `panel/public/favicon.svg` | browser tab icon |
 
 The word is drawn as outlines, so the files need no font. Colors: navy
-`#0F1E4A`, light blue `#7DD3FC`, white. Fonts: Barlow and Barlow Semi
-Condensed.
+`#0F1E4A`, light blue `#7DD3FC`, white. The word of the logo was drawn from
+Barlow Semi Condensed; the panel uses Roboto.
 
 ## Deploying to a server (git)
 
@@ -713,10 +718,18 @@ docker rm -f proxyserver          removes the container (settings and log files 
 - **Docker Desktop (Windows, macOS):** host networking has to be turned on in
   Docker Desktop's settings. Without it, use `-p 80:80` and reach the services
   of the host through `host.docker.internal`.
-- **HTTPS:** use `ssl.key_store` with a keystore in the settings folder
-  (e.g. `/app/config/site.p12`). The certbot mode needs `certbot` and `openssl`
-  on the PATH and write access to `/etc/letsencrypt`, which the image does not
-  include.
+- **HTTPS with certbot:** `certbot` and `openssl` are in the image, so an app
+  with `"ssl": true` (and `certbot.email`) gets its certificate from Let's
+  Encrypt by the proxy itself, and the proxy renews it. `/etc/letsencrypt` in
+  the container points to `/app/config/letsencrypt`, so the certificates stay
+  in the host folder (`/etc/proxyserver/letsencrypt`) and survive a new
+  container. The domain must already resolve to the server (an `A` record) and
+  port 80 must reach the proxy, because Let's Encrypt checks the domain over
+  HTTP; a failure is tried again an hour later (or restart the container). The
+  HTTPS port opens with the first app with `ssl`: with the host network
+  nothing else is needed; with `-p`, publish `-p 443:443` too.
+- **HTTPS with your own certificate:** use `ssl.key_store` with a keystore in
+  the settings folder (e.g. `/app/config/site.p12`).
 - **Signals:** `java` replaces the start shell (`exec`), so `docker stop`
   (SIGTERM) reaches the proxy and it stops gracefully.
 - The `HEALTHCHECK` checks that `HEALTH_PORT` accepts connections.

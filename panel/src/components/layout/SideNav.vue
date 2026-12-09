@@ -56,6 +56,16 @@ const items = computed(() => {
       icon: `<rect ${stroke} x="4" y="4" width="16" height="7" rx="1.5"/><rect ${stroke} x="4" y="13" width="16" height="7" rx="1.5"/><path ${stroke} d="M8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5"/>`
     },
     {
+      to: '/java',
+      label: 'Java',
+      icon: `<rect ${stroke} x="7" y="7" width="10" height="10" rx="1.5"/><path ${stroke} d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>`
+    },
+    {
+      to: '/threads',
+      label: 'Threads',
+      icon: `<path ${stroke} d="M4 6c4 0 4 4 8 4s4-4 8-4M4 12h16M4 18c4 0 4-4 8-4s4 4 8 4"/>`
+    },
+    {
       to: '/schedulers',
       label: 'Schedulers',
       icon: `<circle ${stroke} cx="12" cy="12" r="8"/><path ${stroke} d="M12 8v4l3 2"/>`
@@ -181,6 +191,7 @@ const items = computed(() => {
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 600;
+  color: var(--signal);
 }
 
 @media (max-width: 860px) {
