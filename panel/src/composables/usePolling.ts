@@ -2,10 +2,11 @@ import { onBeforeUnmount, onMounted, ref, Ref } from 'vue'
 import { ApiError } from '@/api'
 
 /**
- * Calls `load` now and every `interval` ms while the screen is open and the
- * tab is visible. Keeps the last error for the screen to show.
+ * Calls `load` now and every `interval` ms while the screen is open, the tab
+ * is visible and `enabled` is true. Keeps the last error for the screen to
+ * show.
  */
-export function usePolling<T>(load: () => Promise<T>, interval: number, enabled: Ref<boolean> = ref(true)) {
+export function usePolling<T>(load: () => Promise<T>, interval: number, enabled: { readonly value: boolean } = ref(true)) {
   const data = ref<T | null>(null) as Ref<T | null>
   const error = ref<string | null>(null)
   const loading = ref(false)
@@ -49,7 +50,9 @@ export function usePolling<T>(load: () => Promise<T>, interval: number, enabled:
   }
 
   onMounted(() => {
-    refresh()
+    if (enabled.value) {
+      refresh()
+    }
     schedule()
     document.addEventListener('visibilitychange', onVisible)
   })

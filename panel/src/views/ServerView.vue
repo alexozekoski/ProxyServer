@@ -22,6 +22,7 @@
           <div><strong :class="countClass(server.http_clients, 't-info')">{{ num(server.http_clients) }}</strong><span>HTTP open</span></div>
           <div><strong :class="countClass(server.websocket_clients, 't-violet')">{{ num(server.websocket_clients) }}</strong><span>WebSocket</span></div>
           <div><strong :class="countClass(server.http2_connections, 't-info')">{{ num(server.http2_connections) }}</strong><span>HTTP/2</span></div>
+          <div v-if="server.http3_running"><strong :class="countClass(server.http3_connections || 0, 't-teal')">{{ num(server.http3_connections || 0) }}</strong><span>HTTP/3</span></div>
           <div><strong :class="countClass(server.idle_connections, 't-teal')">{{ num(server.idle_connections) }}</strong><span>Idle keep-alive</span></div>
           <div><strong :class="countClass(server.trusted_connections, 't-ok')">{{ num(server.trusted_connections) }}</strong><span>Trusted</span></div>
           <div><strong :class="countClass(server.queued_http_clients, 't-warn')">{{ num(server.queued_http_clients) }}</strong><span>Waiting</span></div>
@@ -29,6 +30,7 @@
 
         <div class="tags">
           <span class="tag" :class="server.http2 ? 'on' : 'off'">{{ server.http2 ? 'HTTP/2 on' : 'HTTP/2 off' }}</span>
+          <span v-if="server.http3 !== undefined" class="tag" :class="http3Tone(server)" :title="http3Hint(server)">{{ http3Text(server) }}</span>
           <span class="tag" :class="server.keep_alive ? 'on' : 'off'">{{ server.keep_alive ? 'Keep-alive on' : 'Keep-alive off' }}</span>
           <span v-if="server.virtual_thread" class="tag on">Virtual threads</span>
           <template v-if="server.tls">
@@ -102,6 +104,22 @@ const hasHttps = computed(() => servers.value.some(s => s.kind === 'https'))
 function serverSubtitle(server: ServerInfo): string {
   const where = server.address && server.address !== '0.0.0.0' && server.address !== '::' ? `on ${server.address}` : 'on every address'
   return `Listening ${where}${server.state ? `, accept thread ${server.state.toLowerCase().replace('_', ' ')}` : ''}`
+}
+
+/** HTTP/3: on and answering on its UDP port, on but waiting for a certificate, or off. */
+function http3Text(server: ServerInfo): string {
+  if (server.http3_running) return `HTTP/3 on (UDP ${server.http3_port})`
+  return server.http3 ? 'HTTP/3 starting' : 'HTTP/3 off'
+}
+
+function http3Tone(server: ServerInfo): string {
+  if (server.http3_running) return 'on'
+  return server.http3 ? 'wait' : 'off'
+}
+
+function http3Hint(server: ServerInfo): string {
+  if (server.http3_running) return `Browsers learn it from the Alt-Svc header: ${server.http3_alt_svc || ''}`
+  return server.http3 ? 'On in the settings: it opens when the first certificate is loaded' : '"http3": false in the settings'
 }
 
 function refused(server: ServerInfo): number {
@@ -182,7 +200,9 @@ function rate(server: ServerInfo): string {
 
 .counters {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* one row, whatever the number of counters (HTTP/3 only on the HTTPS port) */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 4px 0 12px;
   border-bottom: 1px solid var(--line);
@@ -218,6 +238,12 @@ function rate(server: ServerInfo): string {
 
 .tag.off {
   color: var(--ink-3);
+}
+
+.tag.wait {
+  color: var(--warn-text);
+  border-color: rgba(160, 90, 0, 0.35);
+  background: rgba(217, 142, 28, 0.08);
 }
 
 .tag.tls {
@@ -296,6 +322,7 @@ function rate(server: ServerInfo): string {
 
 @media (max-width: 1100px) {
   .counters {
+    grid-auto-flow: row;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 12px;
   }

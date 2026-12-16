@@ -38,6 +38,8 @@ public final class PanelHistory {
 
     private long nextId = 1;
 
+    private long version = 0;
+
     /**
      * Totals of one minute.
      */
@@ -59,6 +61,8 @@ public final class PanelHistory {
 
         int websockets;
 
+        final int[] protocols = new int[4]; // [0] = not known, [1] = HTTP/1.x, [2] = HTTP/2, [3] = HTTP/3
+
         final int[] samples = new int[LATENCY_SAMPLES];
 
         int seen;
@@ -74,6 +78,7 @@ public final class PanelHistory {
             bytesIn = 0;
             bytesOut = 0;
             websockets = 0;
+            Arrays.fill(protocols, 0);
             seen = 0;
             apps.clear();
         }
@@ -104,6 +109,7 @@ public final class PanelHistory {
         long duration = Math.max(0, number(json, "duration_ms", 0));
         String app = text(json, "app");
         synchronized (this) {
+            version++;
             json.addProperty("id", nextId++);
             requests.addFirst(json);
             while (requests.size() > capacity) {
@@ -120,6 +126,7 @@ public final class PanelHistory {
             bucket.maxMillis = Math.max(bucket.maxMillis, duration);
             bucket.bytesIn += Math.max(0, number(json, "bytes_from_client", 0));
             bucket.bytesOut += Math.max(0, number(json, "bytes_to_client", 0));
+            bucket.protocols[protocolIndex(text(json, "protocol"))]++;
             if (json.has("websocket") && !json.get("websocket").isJsonNull() && json.get("websocket").getAsBoolean()) {
                 bucket.websockets++;
             }
@@ -138,15 +145,39 @@ public final class PanelHistory {
     }
 
     /**
+     * Returns a number that changes with each request recorded, for the
+     * live pages to send the metrics only when there is something new.
+     *
+     * @return the count of requests recorded since the start
+     */
+    public synchronized long version() {
+        return version;
+    }
+
+    /**
      * Returns the totals per minute of the last minutes, oldest first, with
      * the totals of the whole range.
      *
      * @param count how many minutes (1 to {@link #MINUTES})
      * @return the metrics
      */
-    public synchronized JsonObject metrics(int count) {
+    public JsonObject metrics(int count) {
+        return metrics(count, count);
+    }
+
+    /**
+     * Returns the totals of the last minutes, with only the last
+     * {@code listed} of them in {@code buckets} ({@code tail} is then
+     * {@code true}): what a live page that has the older minutes needs.
+     *
+     * @param count how many minutes the totals cover (1 to {@link #MINUTES})
+     * @param listed how many of the last minutes go in the list
+     * @return the metrics
+     */
+    public synchronized JsonObject metrics(int count, int listed) {
         int range = Math.max(1, Math.min(MINUTES, count));
         long now = System.currentTimeMillis() / 60_000;
+        long firstListed = now - Math.max(1, Math.min(range, listed)) + 1;
         JsonArray list = new JsonArray();
         int[] classes = new int[6];
         long total = 0;
@@ -154,23 +185,13 @@ public final class PanelHistory {
         long bytesIn = 0;
         long bytesOut = 0;
         Map<String, Integer> apps = new TreeMap<>();
+        int[] protocols = new int[4];
         for (long minute = now - range + 1; minute <= now; minute++) {
             Minute bucket = minutes[(int) Math.floorMod(minute, (long) MINUTES)];
             boolean has = bucket.minute == minute;
-            JsonObject item = new JsonObject();
-            item.addProperty("t", minute * 60_000);
-            item.addProperty("count", has ? bucket.count : 0);
-            item.addProperty("none", has ? bucket.statusClass[0] : 0);
-            for (int c = 1; c <= 5; c++) {
-                item.addProperty("s" + c + "xx", has ? bucket.statusClass[c] : 0);
+            if (minute >= firstListed) {
+                list.add(bucketJson(minute, bucket, has));
             }
-            item.addProperty("avg_ms", has && bucket.count > 0 ? bucket.sumMillis / bucket.count : 0);
-            item.addProperty("p95_ms", has ? percentile(bucket, 0.95) : 0);
-            item.addProperty("max_ms", has ? bucket.maxMillis : 0);
-            item.addProperty("bytes_in", has ? bucket.bytesIn : 0);
-            item.addProperty("bytes_out", has ? bucket.bytesOut : 0);
-            item.addProperty("websockets", has ? bucket.websockets : 0);
-            list.add(item);
             if (has) {
                 total += bucket.count;
                 sumMillis += bucket.sumMillis;
@@ -178,6 +199,9 @@ public final class PanelHistory {
                 bytesOut += bucket.bytesOut;
                 for (int c = 0; c <= 5; c++) {
                     classes[c] += bucket.statusClass[c];
+                }
+                for (int p = 0; p < protocols.length; p++) {
+                    protocols[p] += bucket.protocols[p];
                 }
                 bucket.apps.forEach((name, n) -> apps.merge(name, n, Integer::sum));
             }
@@ -191,15 +215,56 @@ public final class PanelHistory {
         totals.addProperty("avg_ms", total > 0 ? sumMillis / total : 0);
         totals.addProperty("bytes_in", bytesIn);
         totals.addProperty("bytes_out", bytesOut);
+        totals.addProperty("http1", protocols[1]);
+        totals.addProperty("http2", protocols[2]);
+        totals.addProperty("http3", protocols[3]);
         JsonObject appTotals = new JsonObject();
         apps.forEach(appTotals::addProperty);
         JsonObject json = new JsonObject();
         json.addProperty("minutes", range);
+        json.addProperty("tail", list.size() < range);
         json.addProperty("now", System.currentTimeMillis());
         json.add("buckets", list);
         json.add("totals", totals);
         json.add("apps", appTotals);
         return json;
+    }
+
+    /**
+     * Slot of a protocol in {@code Minute.protocols}: HTTP/1.0 and HTTP/1.1
+     * together, HTTP/2, HTTP/3, or not known.
+     */
+    static int protocolIndex(String protocol) {
+        if (protocol == null) {
+            return 0;
+        }
+        if (protocol.startsWith("HTTP/1")) {
+            return 1;
+        }
+        if (protocol.startsWith("HTTP/2")) {
+            return 2;
+        }
+        return protocol.startsWith("HTTP/3") ? 3 : 0;
+    }
+
+    private static JsonObject bucketJson(long minute, Minute bucket, boolean has) {
+        JsonObject item = new JsonObject();
+        item.addProperty("t", minute * 60_000);
+        item.addProperty("count", has ? bucket.count : 0);
+        item.addProperty("none", has ? bucket.statusClass[0] : 0);
+        for (int c = 1; c <= 5; c++) {
+            item.addProperty("s" + c + "xx", has ? bucket.statusClass[c] : 0);
+        }
+        item.addProperty("avg_ms", has && bucket.count > 0 ? bucket.sumMillis / bucket.count : 0);
+        item.addProperty("p95_ms", has ? percentile(bucket, 0.95) : 0);
+        item.addProperty("max_ms", has ? bucket.maxMillis : 0);
+        item.addProperty("bytes_in", has ? bucket.bytesIn : 0);
+        item.addProperty("bytes_out", has ? bucket.bytesOut : 0);
+        item.addProperty("websockets", has ? bucket.websockets : 0);
+        item.addProperty("http1", has ? bucket.protocols[1] : 0);
+        item.addProperty("http2", has ? bucket.protocols[2] : 0);
+        item.addProperty("http3", has ? bucket.protocols[3] : 0);
+        return item;
     }
 
     private static long percentile(Minute bucket, double fraction) {

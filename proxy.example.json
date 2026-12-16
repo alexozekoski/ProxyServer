@@ -1,5 +1,6 @@
 {
   "port": 8080,
+  "http3": true,
   "apps": [
     {
       "name": "app",
@@ -27,6 +28,12 @@
     "http2_max_concurrent_streams": 128
   },
   "watch_config": true,
+  "ip_locations": {
+    "enabled": true,
+    "folder": "logs",
+    "max_age_days": 7,
+    "daily_limit": 900
+  },
   "admin": {
     "host": "painel",
     "username": "admin",

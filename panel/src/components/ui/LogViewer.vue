@@ -8,7 +8,7 @@
       <button class="btn" type="button" @click="load">Refresh</button>
     </div>
     <p v-if="error" class="problem">{{ error }}</p>
-    <pre ref="box" class="lines" :style="{ height }"><code v-for="(line, i) in data?.lines || []" :key="i" :class="lineClass(line)"><span v-for="(part, j) in parts(line)" :key="j" :class="part.c">{{ part.t }}</span>
+    <pre ref="box" class="lines" :style="{ height }"><code v-for="(line, i) in data?.lines || []" :key="i" :class="lineClass(line)"><span v-for="(part, j) in parts(line)" :key="j" :class="part.c" :role="part.ip ? 'button' : undefined" :tabindex="part.ip ? 0 : undefined" :title="part.ip ? 'Show where this IP is on the map' : undefined" @click="part.ip && ipMap.show(part.t)" @keydown.enter="part.ip && ipMap.show(part.t)">{{ part.t }}</span>
 </code><span v-if="data && data.lines.length === 0" class="empty-lines">{{ search ? 'No line contains this text.' : 'No lines yet.' }}</span></pre>
     <div v-if="data" class="viewer-foot">
       <span class="muted small">{{ num(data.total) }} lines{{ search ? ' match' : '' }}</span>
@@ -25,6 +25,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { LogLines } from '@/api'
 import { num, statusClass } from '@/format'
+import { ipMap } from '@/ipMap'
 
 const props = withDefaults(
   defineProps<{
@@ -103,6 +104,8 @@ onBeforeUnmount(() => {
 interface Part {
   t: string
   c?: string
+  /** the client IP: opens the map */
+  ip?: boolean
 }
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:\d{2}|Z)?/
@@ -141,7 +144,7 @@ function parts(line: string): Part[] {
   const [, ip, method, target, protocol, status, size, took, app, backend, error] = m
   const ms = parseInt(took, 10)
   if (space) out.push({ t: space })
-  out.push({ t: ip, c: 'p-ip' }, { t: ' "' }, { t: method, c: `p-verb ${verbTone(method)}` }, { t: ' ' }, { t: target, c: 'p-path' })
+  out.push({ t: ip, c: 'p-ip', ip: true }, { t: ' "' }, { t: method, c: `p-verb ${verbTone(method)}` }, { t: ' ' }, { t: target, c: 'p-path' })
   if (protocol) out.push({ t: ' ' }, { t: protocol, c: 'p-proto' })
   out.push({ t: '" ' }, { t: status, c: `p-status p-${statusClass(Number(status))}` }, { t: ' ' }, { t: size, c: 'p-dim' }, { t: ' ' })
   out.push({ t: took, c: ms > 2000 ? 'p-slow' : ms > 500 ? 'p-medium' : 'p-fast' })
@@ -224,6 +227,18 @@ defineExpose({ load })
 
 .p-ip {
   color: #8fd3ff;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.p-ip:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.p-ip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
 }
 
 .p-verb {

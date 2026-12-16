@@ -16,12 +16,14 @@ import java.nio.file.Path;
 import java.util.StringJoiner;
 import java.util.concurrent.CountDownLatch;
 import proxyserver.panel.ConsoleFileService;
+import proxyserver.panel.IpLocationService;
 import proxyserver.panel.LogCleanupService;
 import proxyserver.panel.LogFileService;
 import proxyserver.panel.PanelApi;
 import proxyserver.panel.PanelConfig;
 import proxyserver.panel.PanelFront;
 import proxyserver.panel.PanelHistory;
+import proxyserver.panel.PanelLive;
 
 /**
  * Executable of the load-balancing reverse proxy of the HttpServer project
@@ -134,6 +136,8 @@ public class ProxyServer {
         }
         PanelHistory history = new PanelHistory(PANEL_REQUESTS);
         LogFileService logFiles = new LogFileService(configFile);
+        IpLocationService ipLocations = new IpLocationService(configFile); // where the clients are: ipwho.is, cached a week
+        PanelLive live = new PanelLive(proxy, history); // the live numbers of the open pages, over WebSocket
         Scheduler.setRecentlyFinishedSize(RECENT_SCHEDULERS); // the Schedulers screen lists the last finished ones
         proxy.forEachServer(server -> {
             server.setRecentConnectionsSize(RECENT_CONNECTIONS);
@@ -143,6 +147,7 @@ public class ProxyServer {
             System.out.println(exchange);
             history.add(exchange);
             logFiles.log(exchange);
+            ipLocations.offer(exchange.getClientIp());
         });
 
         try {
@@ -155,20 +160,22 @@ public class ProxyServer {
             return;
         }
         logFiles.start();
+        ipLocations.start();
+        live.start();
         LogCleanupService cleanup = new LogCleanupService(console, logFiles); // deletes the old files of both
         cleanup.start();
         Path publicFolder = publicFolder();
         PanelConfig panelConfig = new PanelConfig(configFile);
         // the panel on the ports of the proxy, for the hosts of admin.host
         ProxyAdmin hostAdmin = new ProxyAdmin(proxy, 0); // not listening: lends its login and API routes
-        PanelApi.attach(proxy, hostAdmin, history, logFiles, console, cleanup, panelConfig, publicFolder);
+        PanelApi.attach(proxy, hostAdmin, history, logFiles, console, cleanup, ipLocations, live, panelConfig, publicFolder);
         PanelFront front = panelOnly
                 ? PanelFront.installForEveryHost(proxy, configFile, hostAdmin.getServer().getRouteGroup())
                 : PanelFront.install(proxy, configFile, hostAdmin.getServer().getRouteGroup());
         // and on admin.port, when set
         if (proxy.getAdmin() != null) {
             proxy.getAdmin().getServer().setAction(null);
-            PanelApi.attach(proxy, proxy.getAdmin(), history, logFiles, console, cleanup, panelConfig, publicFolder);
+            PanelApi.attach(proxy, proxy.getAdmin(), history, logFiles, console, cleanup, ipLocations, live, panelConfig, publicFolder);
         }
 
         CountDownLatch stopped = new CountDownLatch(1);
@@ -180,6 +187,8 @@ public class ProxyServer {
                 System.err.println("Error while stopping the proxy: " + ex.getMessage());
             } finally {
                 logFiles.shutdown();
+                ipLocations.shutdown();
+                live.shutdown();
                 cleanup.shutdown();
                 console.shutdown(); // last: it saves the lines printed while stopping
                 stopped.countDown();

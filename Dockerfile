@@ -5,10 +5,10 @@
 #     -v /etc/proxyserver:/app/config proxyserver [settings file]
 #
 # Host network: no -p. The proxy opens only the ports of its settings ("port", and
-# "https_port" when an app has ssl) and every other port of the host stays free for
-# other containers. It sees the real client IPs and reaches the services of the host
-# at 127.0.0.1. The panel answers on the same port, for the hosts of admin.host
-# (painel.<IP or domain>).
+# "https_port" when an app has ssl: TCP, and UDP for HTTP/3) and every other port
+# of the host stays free for other containers. It sees the real client IPs and
+# reaches the services of the host at 127.0.0.1. The panel answers on the same
+# port, for the hosts of admin.host (painel.<IP or domain>).
 #
 # The settings live outside the container: /app/config is a folder of the host
 # (Linux: /etc/proxyserver). When that folder has no proxy.json, the default
@@ -58,9 +58,10 @@ ENV PROXY_CONFIG=/app/config/proxy.json \
     JAVA_OPTS="-XX:MaxRAMPercentage=75" \
     HEALTH_PORT=80
 
-# 80 = proxy and panel, 443 = HTTPS of the apps with ssl
-# (documentation only: with --network host nothing is published)
-EXPOSE 80 443
+# 80 = proxy and panel, 443 = HTTPS of the apps with ssl, 443/udp = HTTP/3 (QUIC)
+# (documentation only: with --network host nothing is published; open UDP 443 on
+# the firewall of the host for HTTP/3)
+EXPOSE 80 443 443/udp
 
 # Healthy while the proxy port accepts connections (HEALTH_PORT = "port" of the settings)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

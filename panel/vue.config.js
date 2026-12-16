@@ -16,7 +16,8 @@ module.exports = defineConfig({
   devServer: {
     port: 5173,
     proxy: {
-      '/api': { target: PROXY, changeOrigin: false, headers: { host: PANEL_HOST } }
+      // ws: the live data of the pages (/api/panel/live) is a WebSocket
+      '/api': { target: PROXY, changeOrigin: false, ws: true, headers: { host: PANEL_HOST } }
     }
   },
   chainWebpack: config => {

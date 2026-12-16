@@ -27,6 +27,27 @@
       <TrafficChart v-if="buckets.length" :buckets="buckets" :hidden="hidden" :step="step" />
     </PanelCard>
 
+    <PanelCard title="HTTP versions" :subtitle="protocolSubtitle">
+      <div class="legend" role="group" aria-label="Show or hide an HTTP version">
+        <button
+          v-for="item in protocolLegend"
+          :key="item.key"
+          type="button"
+          class="chip"
+          :class="{ off: hiddenProtocols.includes(item.key) }"
+          :aria-pressed="!hiddenProtocols.includes(item.key)"
+          :title="item.name"
+          @click="toggleProtocol(item.key)"
+        >
+          <span class="swatch" :style="{ background: item.color }" aria-hidden="true" />
+          <span class="chip-label">{{ item.label }}</span>
+          <span class="chip-value" :class="item.text">{{ num(item.value) }}</span>
+          <span class="chip-share">{{ item.share }}</span>
+        </button>
+      </div>
+      <ProtocolChart v-if="buckets.length" :buckets="buckets" :hidden="hiddenProtocols" :step="step" />
+    </PanelCard>
+
     <div class="pair">
       <PanelCard title="Response time" subtitle="Average and 95th percentile per interval">
         <template #actions>
@@ -38,7 +59,7 @@
         <LatencyChart v-if="buckets.length" :buckets="buckets" />
       </PanelCard>
 
-      <PanelCard title="Busiest apps" :subtitle="`Requests in the last ${rangeLabel}`">
+      <PanelCard title="Busiest apps" :subtitle="`Requests in the last ${shownLabel}`">
         <AppsChart v-if="metrics && Object.keys(metrics.apps).length" :apps="metrics.apps" />
         <EmptyState v-else title="No requests yet" text="Requests appear here as they reach the proxy." />
       </PanelCard>
@@ -81,18 +102,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, Ref, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, Ref, ref, watch } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import TrafficChart from '@/components/charts/TrafficChart.vue'
+import ProtocolChart from '@/components/charts/ProtocolChart.vue'
 import LatencyChart from '@/components/charts/LatencyChart.vue'
 import AppsChart from '@/components/charts/AppsChart.vue'
 import RouteSign from '@/components/routes/RouteSign.vue'
 import { aggregate } from '@/components/charts/setup'
 import { api, Backend, Metrics, Status } from '@/api'
+import { live } from '@/live'
 import { usePolling } from '@/composables/usePolling'
-import { countClass, dateTime, duration, millis, num, STATUS_CLASSES, StatusKey, timeClass } from '@/format'
+import { countClass, dateTime, duration, millis, num, PROTOCOLS, ProtocolKey, STATUS_CLASSES, StatusKey, timeClass } from '@/format'
 
 const status = inject<Ref<Status | null>>('status', ref(null))
 
@@ -103,12 +126,37 @@ const ranges = [
 ]
 const range = ref('60')
 const minutes = computed(() => Number(range.value))
-// bars: 1 minute for an hour, 5 for 6 hours, 15 for a day
-const step = computed(() => (minutes.value <= 60 ? 1 : minutes.value <= 360 ? 5 : 15))
-const rangeLabel = computed(() => (minutes.value === 60 ? 'hour' : minutes.value === 360 ? '6 hours' : '24 hours'))
 
-const { data: metrics, error: metricsError, refresh } = usePolling<Metrics>(() => api.metrics(minutes.value), 5000)
-watch(range, () => refresh())
+// the metrics come over the live WebSocket of the panel; plain requests only while it reconnects
+const polling = computed(() => !live.connected.value)
+const { data: polled, error: pollError, refresh } = usePolling<Metrics>(() => api.metrics(minutes.value), 5000, polling)
+live.setMinutes(minutes.value)
+onBeforeUnmount(() => live.setMinutes(0))
+watch(minutes, value => {
+  live.setMinutes(value)
+  if (polling.value) refresh()
+})
+watch(polling, on => {
+  if (on) refresh()
+})
+
+const fresh = computed<Metrics | null>(() => {
+  const own = live.metrics.value
+  if (live.connected.value && own && live.metricsMinutes.value === minutes.value) return own
+  return polled.value && polled.value.minutes === minutes.value ? polled.value : null
+})
+// the charts keep the last range until the new one arrives
+const metrics = ref<Metrics | null>(null)
+watch(fresh, value => {
+  if (value) metrics.value = value
+}, { immediate: true })
+const metricsError = computed(() => (live.connected.value ? null : pollError.value))
+
+const shownMinutes = computed(() => metrics.value?.minutes ?? minutes.value)
+// bars: 1 minute for an hour, 5 for 6 hours, 15 for a day
+const step = computed(() => (shownMinutes.value <= 60 ? 1 : shownMinutes.value <= 360 ? 5 : 15))
+const shownLabel = computed(() => (shownMinutes.value === 60 ? 'hour' : shownMinutes.value === 360 ? '6 hours' : '24 hours'))
+const perStep = computed(() => (step.value === 1 ? 'per minute' : `per ${step.value} minutes`))
 
 const buckets = computed(() => (metrics.value ? aggregate(metrics.value.buckets, step.value) : []))
 
@@ -133,8 +181,28 @@ const legend = computed(() => {
 const trafficSubtitle = computed(() => {
   if (!metrics.value) return 'Requests per minute, by status'
   const t = metrics.value.totals
-  return `${num(t.count)} requests in the last ${rangeLabel.value}, ${step.value === 1 ? 'per minute' : `per ${step.value} minutes`}`
+  return `${num(t.count)} requests in the last ${shownLabel.value}, ${perStep.value}`
 })
+
+const hiddenProtocols = ref<ProtocolKey[]>([])
+function toggleProtocol(key: ProtocolKey) {
+  hiddenProtocols.value = hiddenProtocols.value.includes(key) ? hiddenProtocols.value.filter(k => k !== key) : [...hiddenProtocols.value, key]
+}
+
+const protocolLegend = computed(() => {
+  const totals = metrics.value?.totals
+  const all = totals ? (totals.http1 || 0) + (totals.http2 || 0) + (totals.http3 || 0) : 0
+  return PROTOCOLS.map(p => {
+    const value = totals ? totals[p.key] || 0 : 0
+    return {
+      ...p,
+      value,
+      share: all > 0 ? `${((value / all) * 100).toFixed(value / all < 0.1 && value > 0 ? 1 : 0)}%` : '–'
+    }
+  })
+})
+
+const protocolSubtitle = computed(() => `Requests by HTTP version in the last ${shownLabel.value}, ${perStep.value}`)
 
 function backendsOf(names: string[]): Backend[] {
   const all = status.value?.backends || []

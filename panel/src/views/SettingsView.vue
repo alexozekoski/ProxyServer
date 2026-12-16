@@ -52,6 +52,11 @@
             <strong>{{ anySsl ? config.https_port ?? 443 : 'off' }}</strong>
             <span class="muted small">{{ anySsl ? `Apps with ssl: ${sslApps.join(', ')}` : 'Opens when an app has ssl' }}</span>
           </div>
+          <div class="port" :class="{ off: !anySsl || !http3On }">
+            <span class="label">HTTP/3</span>
+            <strong>{{ anySsl && http3On ? `UDP ${config.https_port ?? 443}` : 'off' }}</strong>
+            <span class="muted small">{{ !anySsl ? 'With HTTPS' : http3On ? 'QUIC on the HTTPS port number: let UDP in on the firewall' : '"http3": false in the file' }}</span>
+          </div>
           <div class="port" :class="{ off: !panelHost }">
             <span class="label">Panel</span>
             <strong class="host">{{ panelHost ? `${panelHost}.*` : 'off' }}</strong>
@@ -162,6 +167,22 @@
               <div><dt>Kept for</dt><dd>{{ keepDaysText }}</dd></div>
             </dl>
           </PanelCard>
+          <PanelCard title="IP locations" subtitle="Where the clients are, from ipwho.is; click an IP in Requests or Connections">
+            <dl class="kv">
+              <div><dt>State</dt><dd :class="ipSettings.enabled ? 't-ok' : 't-muted'">{{ ipSettings.enabled ? 'On' : 'Off' }}</dd></div>
+              <div><dt>Cache file</dt><dd class="mono">{{ ipSettings.folder }}/ip-locations.jsonl</dd></div>
+              <div><dt>Looked up again after</dt><dd>{{ ipSettings.maxAgeDays }} days</dd></div>
+              <div><dt>Lookups a day, at most</dt><dd>{{ ipSettings.dailyLimit > 0 ? num(ipSettings.dailyLimit) : 'No limit' }}</dd></div>
+              <template v-if="ipState">
+                <div><dt>IPs in the cache</dt><dd class="t-info">{{ num(ipState.entries) }}</dd></div>
+                <div>
+                  <dt>Lookups today</dt>
+                  <dd>{{ num(ipState.lookups_today) }}<span v-if="ipState.queued" class="muted">, {{ num(ipState.queued) }} waiting</span></dd>
+                </div>
+                <div v-if="ipState.error"><dt>Last error</dt><dd class="t-bad small">{{ ipState.error }}</dd></div>
+              </template>
+            </dl>
+          </PanelCard>
           <PanelCard title="Connection limits" subtitle="&quot;server&quot; in the file, for each port; blank means the default">
             <dl class="kv">
               <div v-for="item in serverLimits" :key="item.key">
@@ -182,12 +203,14 @@
 import { computed, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import PasswordDialog from '@/components/ui/PasswordDialog.vue'
-import { api, ConfigView, JsonObject } from '@/api'
-import { duration, millis } from '@/format'
+import { api, ConfigView, IpLocationsState, JsonObject } from '@/api'
+import { duration, millis, num } from '@/format'
 
 const view = ref<ConfigView | null>(null)
 const loadError = ref<string | null>(null)
 const config = computed(() => view.value?.config || null)
+
+const ipState = ref<IpLocationsState | null>(null)
 
 async function load() {
   try {
@@ -195,6 +218,11 @@ async function load() {
     loadError.value = null
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e)
+  }
+  try {
+    ipState.value = await api.ipLocations()
+  } catch (e) {
+    ipState.value = null // a proxy without IP locations
   }
 }
 load()
@@ -211,6 +239,19 @@ const location = computed(() => {
   return prefix && host.startsWith(prefix + '.') ? host.slice(prefix.length + 1) : '173.212.246.69'
 })
 const allowList = computed<string[]>(() => (config.value?.admin && Array.isArray(config.value.admin.allow) ? config.value.admin.allow : []))
+const http3On = computed(() => config.value?.http3 !== false)
+
+/** "ip_locations" of the file, with the defaults of the proxy. */
+const ipSettings = computed(() => {
+  const section = (config.value?.ip_locations || {}) as JsonObject
+  return {
+    enabled: section.enabled !== false,
+    folder: String(section.folder || 'logs'),
+    maxAgeDays: Number(section.max_age_days ?? 7),
+    dailyLimit: Number(section.daily_limit ?? 900)
+  }
+})
+
 const keepDaysText = computed(() => {
   const days = config.value?.log_files?.keep_days
   if (days === 0) return 'Forever'

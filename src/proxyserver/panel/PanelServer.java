@@ -93,6 +93,14 @@ final class PanelServer {
         if (socket != null && socket.getInetAddress() != null) {
             json.addProperty("address", socket.getInetAddress().getHostAddress());
         }
+        if (socket instanceof SSLServerSocket) {
+            // HTTP/3: on in the settings, running (it waits for the first certificate), its UDP port and connections
+            json.addProperty("http3", server.isHttp3());
+            json.addProperty("http3_running", server.isHttp3Running());
+            json.addProperty("http3_port", server.isHttp3Running() ? server.getHttp3LocalPort() : 0);
+            json.addProperty("http3_connections", server.isHttp3Running() ? server.getHttp3Connections().size() : 0);
+            json.addProperty("http3_alt_svc", server.getHttp3AltSvc());
+        }
         return json;
     }
 

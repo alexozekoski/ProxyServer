@@ -56,7 +56,7 @@
                 <div v-if="item.host" class="muted small">{{ item.host }}</div>
               </td>
               <td class="nowrap">
-                <span v-if="item.protocol" class="proto" :class="{ h2: item.protocol === 'HTTP/2' }">{{ item.protocol }}</span>
+                <span v-if="item.protocol" class="proto" :class="{ h2: item.protocol === 'HTTP/2', h3: item.protocol === 'HTTP/3' }">{{ item.protocol }}</span>
                 <span v-else class="muted">–</span>
                 <span v-if="item.tls" class="lock" title="HTTPS">
                   <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -70,7 +70,7 @@
               </td>
               <td class="num nowrap strong" :class="item.websocket ? 't-violet' : timeClass(item.duration_ms)">{{ millis(item.duration_ms) }}</td>
               <td class="num nowrap">{{ bytes(item.bytes_to_client) }}</td>
-              <td class="nowrap mono small ip">{{ item.client_ip }}</td>
+              <td class="nowrap small"><IpAddress :ip="item.client_ip" :place="item.place" /></td>
             </tr>
           </tbody>
         </table>
@@ -91,12 +91,18 @@
         <div><dt>Host</dt><dd>{{ selected.host || '–' }}</dd></div>
         <div><dt>App</dt><dd :class="selected.app ? 'app' : 't-muted'">{{ selected.app || 'none matched' }}</dd></div>
         <div><dt>Backend</dt><dd>{{ selected.backend || '–' }}</dd></div>
-        <div><dt>Client IP</dt><dd class="mono">{{ selected.client_ip }}</dd></div>
+        <div>
+          <dt>Client IP</dt>
+          <dd>
+            <IpAddress :ip="selected.client_ip" :place="selected.place" />
+            <div v-if="selected.place" class="muted small">{{ [selected.place.city, selected.place.country].filter(Boolean).join(', ') }}</div>
+          </dd>
+        </div>
         <div><dt>Time taken</dt><dd class="strong" :class="selected.websocket ? 't-violet' : timeClass(selected.duration_ms)">{{ millis(selected.duration_ms) }}</dd></div>
         <div><dt>Received from client</dt><dd>{{ bytes(selected.bytes_from_client) }}</dd></div>
         <div><dt>Sent to client</dt><dd>{{ bytes(selected.bytes_to_client) }}</dd></div>
         <div><dt>Attempts</dt><dd :class="{ 't-warn': selected.attempts > 1 }">{{ selected.attempts }}</dd></div>
-        <div><dt>Protocol</dt><dd :class="{ 't-info': selected.protocol === 'HTTP/2' }">{{ selected.protocol || '–' }}</dd></div>
+        <div><dt>Protocol</dt><dd :class="{ 't-info': selected.protocol === 'HTTP/2', 't-teal': selected.protocol === 'HTTP/3' }">{{ selected.protocol || '–' }}</dd></div>
         <div><dt>Connection</dt><dd :class="selected.tls ? 't-ok' : 't-muted'">{{ selected.tls ? 'HTTPS' : 'Plain HTTP' }}</dd></div>
         <div><dt>WebSocket</dt><dd :class="selected.websocket ? 't-violet' : 't-muted'">{{ selected.websocket ? 'yes' : 'no' }}</dd></div>
         <div v-if="selected.error" class="wide"><dt>Error</dt><dd class="err">{{ selected.error }}</dd></div>
@@ -114,6 +120,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
+import IpAddress from '@/components/ip/IpAddress.vue'
 import { api, Exchange, RequestsPage } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { bytes, clock, dateTime, millis, num, timeClass, verbClass } from '@/format'
@@ -207,6 +214,12 @@ watch(pageNumber, () => refresh())
   color: var(--info-text);
 }
 
+.proto.h3 {
+  border-color: rgba(15, 118, 110, 0.4);
+  background: rgba(15, 118, 110, 0.08);
+  color: var(--teal-text);
+}
+
 .lock {
   display: inline-flex;
   vertical-align: middle;
@@ -221,10 +234,6 @@ watch(pageNumber, () => refresh())
 .app {
   color: var(--teal-text);
   font-weight: 600;
-}
-
-.ip {
-  color: var(--ink-2);
 }
 
 .strong {

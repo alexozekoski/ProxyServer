@@ -117,6 +117,19 @@ export const STATUS_CLASSES = [
 
 export type StatusKey = typeof STATUS_CLASSES[number]['key']
 
+/**
+ * The HTTP versions of the requests, in the order they are stacked. Colors
+ * checked as a set (lightness, color-blind separation, contrast on white);
+ * HTTP/2 keeps the blue it has in the rest of the panel.
+ */
+export const PROTOCOLS = [
+  { key: 'http1', label: 'HTTP/1.1', name: 'HTTP/1.0 and 1.1', color: '#c2549a', text: '' },
+  { key: 'http2', label: 'HTTP/2', name: 'HTTP/2 (TLS, one connection for many requests)', color: '#2f78d6', text: 't-info' },
+  { key: 'http3', label: 'HTTP/3', name: 'HTTP/3 (QUIC over UDP)', color: '#13a58c', text: 't-teal' }
+] as const
+
+export type ProtocolKey = typeof PROTOCOLS[number]['key']
+
 // ------------------------------------------------------------ text colors
 // Each color means one thing on every screen: green fine, amber attention,
 // red a problem, blue information, the main figures and HTTP/2, violet

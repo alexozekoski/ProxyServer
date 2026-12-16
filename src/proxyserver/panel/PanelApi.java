@@ -13,6 +13,7 @@ import github.alexozekoski.http.server.HttpVersion;
 import github.alexozekoski.http.server.Request;
 import github.alexozekoski.http.server.Response;
 import github.alexozekoski.http.server.Server;
+import github.alexozekoski.http.server.WebSocketClient;
 import github.alexozk.scheduler.Scheduler;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -39,10 +40,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PanelApi {
 
     /**
-     * Security policy of the pages: everything from here, no frames.
+     * Security policy of the pages: everything from here, no frames; the
+     * images of the map of an IP come from the tiles of OpenStreetMap.
      */
     static final String PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-            + "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+            + "img-src 'self' data: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
     /**
      * Completed tasks a scheduler keeps once it is opened on the Schedulers
@@ -66,6 +68,10 @@ public final class PanelApi {
 
     private final LogCleanupService cleanup;
 
+    private final IpLocationService ipLocations;
+
+    private final PanelLive live;
+
     private final PanelConfig config;
 
     private final Path publicFolder;
@@ -73,13 +79,15 @@ public final class PanelApi {
     private final Map<String, long[]> saveFailures = new ConcurrentHashMap<>();
 
     private PanelApi(ProxyServer proxy, ProxyAdmin admin, PanelHistory history, LogFileService logFiles, ConsoleFileService console,
-            LogCleanupService cleanup, PanelConfig config, Path publicFolder) {
+            LogCleanupService cleanup, IpLocationService ipLocations, PanelLive live, PanelConfig config, Path publicFolder) {
         this.proxy = proxy;
         this.admin = admin;
         this.history = history;
         this.logFiles = logFiles;
         this.console = console;
         this.cleanup = cleanup;
+        this.ipLocations = ipLocations;
+        this.live = live;
         this.config = config;
         this.publicFolder = publicFolder == null ? null : publicFolder.toAbsolutePath().normalize();
     }
@@ -95,14 +103,17 @@ public final class PanelApi {
      * @param logFiles the request log files
      * @param console the files of the terminal output
      * @param cleanup the service that deletes the old files
+     * @param ipLocations where the client IPs are
+     * @param live the live numbers of the open pages (WebSocket)
      * @param config the settings file
      * @param publicFolder the build of the panel ({@code index.html},
      * {@code js/}, {@code css/}...), or {@code null}
      * @return the panel
      */
     public static PanelApi attach(ProxyServer proxy, ProxyAdmin admin, PanelHistory history, LogFileService logFiles,
-            ConsoleFileService console, LogCleanupService cleanup, PanelConfig config, Path publicFolder) {
-        PanelApi panel = new PanelApi(proxy, admin, history, logFiles, console, cleanup, config, publicFolder);
+            ConsoleFileService console, LogCleanupService cleanup, IpLocationService ipLocations, PanelLive live, PanelConfig config,
+            Path publicFolder) {
+        PanelApi panel = new PanelApi(proxy, admin, history, logFiles, console, cleanup, ipLocations, live, config, publicFolder);
         RouteGroup routes = admin.getServer().getRouteGroup();
         // pages
         routes.addCallback("/", "GET", (client, request, response) -> panel.page(request, response, "index.html"));
@@ -122,8 +133,32 @@ public final class PanelApi {
         routes.addCallback("/api/panel/requests", "GET", (client, request, response) -> {
             if (panel.guard(request, response)) {
                 Map<String, String> q = request.getParameters();
-                response.sendJson(200, history.requests(panel.intParameter(request, "page", 1), panel.intParameter(request, "size", 25),
-                        q.get("q"), q.get("status"), q.get("app"), q.get("method"), q.get("protocol")));
+                JsonObject page = history.requests(panel.intParameter(request, "page", 1), panel.intParameter(request, "size", 25),
+                        q.get("q"), q.get("status"), q.get("app"), q.get("method"), q.get("protocol"));
+                panel.addPlaces(page.getAsJsonArray("items"), "client_ip");
+                response.sendJson(200, page);
+            }
+        });
+        routes.addCallback("/api/panel/live", "GET", (client, request, response) -> {
+            if (!(client instanceof WebSocketClient ws)) {
+                response.sendJson(400, error("Open it as a WebSocket."));
+            } else if (panel.guard(request, response)) {
+                live.serve(ws, request, admin);
+            }
+        });
+        routes.addCallback("/api/panel/ip-location", "GET", (client, request, response) -> {
+            if (panel.guard(request, response)) {
+                String ip = request.getParameters().get("ip");
+                if (ip == null || ip.isBlank()) {
+                    response.sendJson(400, error("Give the IP: ?ip=..."));
+                } else {
+                    response.sendJson(200, ipLocations.location(ip.trim()));
+                }
+            }
+        });
+        routes.addCallback("/api/panel/ip-locations", "GET", (client, request, response) -> {
+            if (panel.guard(request, response)) {
+                response.sendJson(200, ipLocations.state());
             }
         });
         routes.addCallback("/api/panel/connections", "GET", (client, request, response) -> {
@@ -325,7 +360,8 @@ public final class PanelApi {
         proxy.forEachServer(server -> {
             boolean tls = server == https;
             for (ClientExecutor executor : new ArrayList<>(server.getHttpClients())) {
-                active.add(connection(executor, server, tls, executor.getHttpVersion() == HttpVersion.HTTP_2 ? "http2" : "http"));
+                HttpVersion version = executor.getHttpVersion();
+                active.add(connection(executor, server, tls, version == HttpVersion.HTTP_2 ? "http2" : version == HttpVersion.HTTP_3 ? "http3" : "http"));
             }
             for (ClientExecutor executor : new ArrayList<>(server.getWsClients())) {
                 active.add(connection(executor, server, tls, "websocket"));
@@ -337,14 +373,44 @@ public final class PanelApi {
                 item.addProperty("server_port", server.getPort());
                 String protocol = item.has("protocol") && !item.get("protocol").isJsonNull() ? item.get("protocol").getAsString() : "";
                 item.addProperty("kind", protocol.toLowerCase(java.util.Locale.ROOT).contains("websocket") ? "websocket"
-                        : protocol.contains("2") ? "http2" : "http");
+                        : protocol.contains("2") ? "http2" : protocol.contains("3") ? "http3" : "http");
                 closed.add(item);
             }
         });
+        addPlaces(active, "ip");
+        addPlaces(closed, "address");
         JsonObject json = new JsonObject();
         json.add("active", active);
         json.add("closed", closed);
         return json;
+    }
+
+    /**
+     * Adds to each item the place of its IP that is already in the cache
+     * ({@code place}: flag, country code, country and city), without
+     * looking anything up.
+     */
+    private void addPlaces(JsonArray items, String ipKey) {
+        if (items == null || ipLocations == null) {
+            return;
+        }
+        for (JsonElement element : items) {
+            if (!element.isJsonObject()) {
+                continue;
+            }
+            JsonObject item = element.getAsJsonObject();
+            JsonElement ip = item.get(ipKey);
+            JsonObject entry = ip == null || ip.isJsonNull() ? null : ipLocations.cached(ip.getAsString());
+            if (entry != null && entry.has("success") && entry.get("success").getAsBoolean()) {
+                JsonObject place = new JsonObject();
+                for (String key : new String[]{"flag", "country_code", "country", "city"}) {
+                    if (entry.has(key)) {
+                        place.add(key, entry.get(key));
+                    }
+                }
+                item.add("place", place);
+            }
+        }
     }
 
     private static JsonObject connection(ClientExecutor executor, Server server, boolean tls, String kind) {

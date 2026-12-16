@@ -30,7 +30,7 @@
           <tbody>
             <tr v-for="item in pagedOpen" :key="`${item.server_port}-${item.id}`">
               <td><span class="kind" :class="item.kind">{{ kindLabel(item.kind) }}</span><span v-if="item.tls" class="tls">TLS</span></td>
-              <td class="mono small nowrap">{{ item.ip }}</td>
+              <td class="small nowrap"><IpAddress :ip="item.ip" :place="item.place" /></td>
               <td>
                 <div v-if="item.path" class="truncate"><strong :class="verbClass(item.method)">{{ item.method }}</strong> {{ item.path }}</div>
                 <div v-else class="muted">Waiting for a request</div>
@@ -59,7 +59,7 @@
           <tbody>
             <tr v-for="item in pagedClosed" :key="`${item.server_port}-${item.id}`">
               <td><span class="kind" :class="item.kind">{{ kindLabel(item.kind) }}</span><span v-if="item.tls" class="tls">TLS</span></td>
-              <td class="mono small nowrap">{{ item.address }}</td>
+              <td class="small nowrap"><IpAddress :ip="item.address" :place="item.place" /></td>
               <td>
                 <div v-if="item.path" class="truncate"><strong :class="verbClass(item.method)">{{ item.method }}</strong> {{ item.path }} <strong v-if="item.status > 0" :class="codeClass(item.status)">{{ item.status }}</strong></div>
                 <div v-else class="muted">No request</div>
@@ -89,6 +89,7 @@ import PanelCard from '@/components/ui/PanelCard.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import IpAddress from '@/components/ip/IpAddress.vue'
 import { api, ConnectionKind, Connections } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { clock, codeClass, duration, num, verbClass } from '@/format'
@@ -111,7 +112,7 @@ const ports = computed(() => {
 })
 
 function kindLabel(value: ConnectionKind): string {
-  return value === 'http2' ? 'HTTP/2' : value === 'websocket' ? 'WebSocket' : 'HTTP/1.1'
+  return value === 'http2' ? 'HTTP/2' : value === 'http3' ? 'HTTP/3' : value === 'websocket' ? 'WebSocket' : 'HTTP/1.1'
 }
 
 function outcomeLabel(value: string): string {
@@ -136,6 +137,7 @@ const kindOptions = computed(() => [
   { value: '', label: 'All', count: count(source.value, '') },
   { value: 'http', label: 'HTTP/1.1', count: count(source.value, 'http') },
   { value: 'http2', label: 'HTTP/2', count: count(source.value, 'http2') },
+  { value: 'http3', label: 'HTTP/3', count: count(source.value, 'http3') },
   { value: 'websocket', label: 'WebSocket', count: count(source.value, 'websocket') }
 ])
 
@@ -192,6 +194,12 @@ watch([view, kind, search, port, size], () => (pageNumber.value = 1))
   border-color: rgba(29, 95, 192, 0.4);
   background: rgba(29, 95, 192, 0.07);
   color: var(--info-text);
+}
+
+.kind.http3 {
+  border-color: rgba(15, 118, 110, 0.4);
+  background: rgba(15, 118, 110, 0.08);
+  color: var(--teal-text);
 }
 
 .kind.websocket {

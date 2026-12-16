@@ -10,8 +10,8 @@ dependency, adds the **Star panel** (charts, requests, connections, schedulers,
 log files, settings) and stops everything gracefully when the process ends.
 
 The apps, backends, balancers, static sites, HTTPS/certbot, health check,
-WebSocket and HTTP/2 all come from HttpServer. The panel, the daily log files and the packaging
-(single jar, Docker image) live here.
+WebSocket, HTTP/2 and HTTP/3 all come from HttpServer. The panel, the daily log
+files, the IP locations and the packaging (single jar, Docker image) live here.
 
 ```
 java -jar dist/ProxyServer.jar          (uses dist/proxy.json, the server's config)
@@ -31,6 +31,7 @@ Panel: `http://painel.<server IP or domain>/`, on the same port as the proxy.
 - [Static sites](#static-sites)
 - [The Star panel](#the-star-panel)
 - [Log files and the terminal](#log-files-and-the-terminal)
+- [IP locations](#ip-locations)
 - [Developing the panel](#developing-the-panel)
 - [Brand](#brand)
 - [Deploying to a server (git)](#deploying-to-a-server-git)
@@ -219,6 +220,7 @@ Main keys (times in milliseconds; a missing key keeps the default):
 |---|---|---|
 | `port` | `8080` | HTTP port of the proxy (and of the panel) |
 | `https_port` | `443` | HTTPS port, opened only when an app has `ssl` |
+| `http3` | `true` | HTTP/3 (QUIC) on the UDP port of the same number as `https_port`, see [HTTP/3](#http3) |
 | `apps` | — | list of apps; the first that matches domain + path takes the request |
 | `apps[].domains` | any host | exact names or `*.example.com` |
 | `apps[].path` | `/` | path prefix (`/api` takes `/api` and `/api/...`) |
@@ -243,6 +245,7 @@ Main keys (times in milliseconds; a missing key keeps the default):
 | `admin.port` | off | optional: also serves the panel on a port of its own |
 | `log_files` | off | `{"enabled": true, "folder": "logs", "keep_days": 30}`: daily files of the requests, see [Log files and the terminal](#log-files-and-the-terminal) |
 | `console_files` | on | `{"enabled": true, "folder": "logs", "keep_days": 7}`: daily files of the terminal output |
+| `ip_locations` | on | `{"enabled": true, "folder": "logs", "max_age_days": 7, "daily_limit": 900}`: where the clients are, see [IP locations](#ip-locations) |
 
 Example with two apps, balancing and HTTPS:
 
@@ -326,6 +329,31 @@ dedicated machine.
   port) or widen the range:
   `sysctl -w net.ipv4.ip_local_port_range="10240 65535"`.
 - **Memory:** the image starts Java with `-XX:MaxRAMPercentage=75`.
+
+### HTTP/3
+
+HTTP/3 is on by default (`"http3": true`). It runs over QUIC, on the **UDP**
+port with the same number as the HTTPS port (443 by default), next to HTTPS
+on TCP:
+
+- It opens with HTTPS: as soon as the first certificate is loaded (certbot or
+  `ssl.key_store`), with the same certificates, chosen by the name the browser
+  asks for. A certificate renewed or added later is used by HTTP/3 too.
+- Browsers find it through the `Alt-Svc` header that the HTTPS responses carry
+  while HTTP/3 is running (`h3=":443"`). The first visit goes over HTTP/2 and
+  the next requests move to HTTP/3; when UDP does not get through, the browser
+  simply stays on HTTP/2.
+- **Firewall:** let UDP in on that port, e.g. `ufw allow 443/udp`. With the
+  Docker host network nothing has to be published; with `-p`, add
+  `-p 443:443/udp`.
+- `"http3": false` turns it off. The change applies on a reload (watch or save
+  from the panel): the HTTP/3 connections finish and the header goes away.
+
+The apps need nothing: the proxy talks to the backends as before
+(`x-forwarded-proto` is `https`) and the access log writes `HTTP/3` as the
+protocol. On the panel, **Server** shows whether HTTP/3 runs, on which port and
+with how many connections, and **Home** has a chart of the requests per HTTP
+version.
 
 ## Static sites
 
@@ -454,22 +482,43 @@ answers first.
 
 | Screen | What it shows |
 |---|---|
-| Home | requests per minute by status class, response time (average and 95th percentile) and the busiest apps, for the last hour, 6 hours or 24 hours |
+| Home | requests per minute by status class, requests by HTTP version (HTTP/1.1, HTTP/2, HTTP/3), response time (average and 95th percentile) and the busiest apps, for the last hour, 6 hours or 24 hours; updated live, see [Live data](#live-data) |
 | Routes | each app: its domains, path, backends and balancer, or its folder and cache |
-| Requests | the last 10,000 requests, with pagination and filters (text, status class, app, method, protocol: HTTP/1.1, HTTP/2, WebSocket, HTTPS or plain HTTP) and the details of each one |
-| Connections | open connections split into HTTP, HTTP/2 and WebSocket, plus the last 500 closed ones, with filters |
-| Server | the HTTP and HTTPS ports: open connections (HTTP, WebSocket, HTTP/2, idle, waiting), totals since the start, limits, timeouts, TLS |
+| Requests | the last 10,000 requests, with pagination and filters (text, status class, app, method, protocol: HTTP/1.1, HTTP/2, HTTP/3, WebSocket, HTTPS or plain HTTP) and the details of each one; the country of each client IP, and a click on the IP opens it on a map (see [IP locations](#ip-locations)) |
+| Connections | open connections split into HTTP, HTTP/2, HTTP/3 and WebSocket, plus the last 500 closed ones, with filters; the IPs open the map too |
+| Server | the HTTP and HTTPS ports: open connections (HTTP, WebSocket, HTTP/2, HTTP/3, idle, waiting), totals since the start, limits, timeouts, TLS, HTTP/3 and its UDP port |
 | Java | the machine and the JVM: CPU, memory, swap, disks, heap, garbage collection, uptime, Java version and process |
 | Threads | every thread of the JVM, most CPU first, filtered by state, with its stack and the lock it waits on |
 | Schedulers | tasks per second, busy threads and waiting tasks now; a card per scheduler with its threads (busy ones filled), what it is doing, its activity of the last 2 minutes and its totals; the last 50 finished ones, with a single filter: running or finished; in the details, the threads, the queue and the last 30 tasks done as bars of their time (recorded from the first time the scheduler is opened) |
 | Certificates | the certificates of the HTTPS apps |
 | Terminal | what the program prints, live (follows the end of the file of today); the settings of the terminal files and when the cleanup last ran; the files of the other days to read with search and pagination or download |
-| Log files | the same for the request log files: on or off, days kept, read, download |
-| Settings | how the proxy is laid out: ports, panel address, apps and where each one sends the traffic, limits, access, health check, log files; plus the editor of the settings file |
+| Log files | the same for the request log files: on or off, days kept, read, download; the client IP of a line opens the map |
+| Settings | how the proxy is laid out: ports (HTTP, HTTPS, HTTP/3, panel), apps and where each one sends the traffic, limits, access, health check, log files, IP locations; plus the editor of the settings file |
 
 The request history, the charts, the connections and the schedulers are kept in
 memory (up to 24 hours of charts) and start empty after a restart. The log files
 are what stays on disk.
+
+### Live data
+
+While someone is signed in, the page keeps **one WebSocket** open
+(`/api/panel/live`) instead of asking every few seconds:
+
+- the proxy sends the status (top bar, side bar, Home) every 2 seconds;
+- while Home is open it also sends the metrics of its range: every minute of
+  the range when the range or the minute changes, and only the totals and the
+  last two minutes when new requests arrive in between;
+- a ping every 25 seconds, from each side, keeps the connection open through
+  proxies and routers;
+- while the tab is hidden only the pings go on; back on screen, the numbers
+  come at once;
+- the login is checked on every round: when it ends (timeout, sign out,
+  restart) the page goes back to the sign-in screen.
+
+The top bar says **Live** while the WebSocket is open. When it drops, the page
+tries again after 1, 2, 4... up to 30 seconds and meanwhile asks with plain
+requests every 5 seconds (**Every 5 s**). The other screens (Requests,
+Connections, Server...) still ask by themselves, with their **Live** box.
 
 ### Editing the settings
 
@@ -497,9 +546,12 @@ needs the login cookie, and the address must be in `admin.allow`.
 |---|---|
 | `POST /api/login`, `POST /api/logout`, `GET /api/session` | login (from HttpServer's `ProxyAdmin`) |
 | `GET /api/status`, `GET /api/exchanges`, `GET /api/config` | proxy status, recent exchanges, settings without passwords |
-| `GET /api/panel/metrics?minutes=60` | per-minute buckets: count per status class, avg/p95/max time, bytes, apps |
-| `GET /api/panel/requests?page&size&q&status&app&method` | the request history, paginated |
-| `GET /api/panel/connections` | open (`http`, `http2`, `websocket`) and recently closed connections |
+| `GET /api/panel/metrics?minutes=60` | per-minute buckets: count per status class and per HTTP version (`http1`, `http2`, `http3`), avg/p95/max time, bytes, apps |
+| `GET /api/panel/live?minutes=60` (WebSocket) | the live data of the page, see [Live data](#live-data); the page sends `{"type":"range","minutes":N}` (`0`: status only), `{"type":"visible","visible":false}` and `{"type":"ping"}` |
+| `GET /api/panel/requests?page&size&q&status&app&method&protocol` | the request history, paginated; `place` (country, city) of each client IP already in the cache |
+| `GET /api/panel/connections` | open (`http`, `http2`, `http3`, `websocket`) and recently closed connections, with `place` |
+| `GET /api/panel/ip-location?ip=` | where an IP is (`found`, `pending`, `private`, `invalid`, `off`); asks for it in the background when it is not in the cache |
+| `GET /api/panel/ip-locations` | the IP locations service: settings, entries, lookups today, queue, last error |
 | `GET /api/panel/schedulers`, `GET /api/panel/schedulers/{id}` | running and finished schedulers, one scheduler with its log |
 | `GET /api/panel/server` | the servers of the proxy, the machine, the JVM and the count of threads |
 | `GET /api/panel/threads?page&size&q&state&sort`, `GET /api/panel/threads/{id}` | the threads of the JVM, one thread with its stack |
@@ -561,10 +613,62 @@ The settings are read again when the file changes, so changing them on the
 **Terminal** or **Log files** screen (which ask for the password, like the
 Settings screen) needs no restart.
 
+## IP locations
+
+The proxy finds where its clients are (country, region, city, coordinates,
+provider) with [ipwho.is](https://ipwho.is/) and keeps the answers in a cache
+file, so each IP is looked up **at most once every 7 days**:
+
+```json
+"ip_locations": {"enabled": true, "folder": "logs", "max_age_days": 7, "daily_limit": 900}
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `true` | looks up the IPs; `false` stops sending them to ipwho.is (the cache stays) |
+| `folder` | `logs` | folder of `ip-locations.jsonl`; a relative path is relative to the settings file |
+| `max_age_days` | `7` | an entry older than this is looked up again |
+| `daily_limit` | `900` | lookups a day at most (`0` = no limit); the free ipwho.is takes 1,000 a day from one server |
+
+How it works:
+
+- Each request offers its client IP to the `IP locations` service (a
+  scheduler with a single thread, on the **Schedulers** screen). A public IP
+  that is not in the cache, or whose entry is older than `max_age_days`, waits
+  in a queue; the service looks up one IP per second, so the requests never
+  wait for it.
+- Private, loopback and reserved addresses (`10.x`, `192.168.x`, `127.x`,
+  `fc00::/7`...) are never sent.
+- `ip-locations.jsonl` has one JSON object per line: the IP, `time` (when it
+  was looked up, in milliseconds), `date`, and the location (`country`,
+  `country_code`, `region`, `city`, `postal`, `latitude`, `longitude`, `isp`,
+  `org`, `asn`, `domain`, `timezone`, `utc`...). The last line of an IP wins;
+  the file is rewritten without the old lines when they pile up. It is read
+  when the proxy starts.
+- When ipwho.is refuses (limit reached) or does not answer, the IP goes back
+  to the queue and the lookups wait 10 minutes. The error shows on
+  **Settings → IP locations**.
+- The request log files are not changed: the panel adds the place of each IP
+  when it shows them (`place` in the API), from the cache.
+
+**The map:** a click on a client IP (Requests, its details, Connections, the
+request log files) opens a window with the IP on an OpenStreetMap map
+(Leaflet), plus country, region, city, provider, network, time zone and when
+it was looked up. An IP not looked up yet is asked for at once and the window
+fills in when the answer comes. The map tiles come from
+`tile.openstreetmap.org`, loaded by the browser, which the page allows in its
+`Content-Security-Policy`.
+
+**Privacy:** the public IPs of the clients are sent to a third party
+(ipwho.is). Turn it off with `"enabled": false` if that is not acceptable
+for your users. An IP location is approximate: the country is reliable, the
+city is often where the provider is.
+
 ## Developing the panel
 
 The panel is a Vue CLI project in `panel` (Vue 3, TypeScript, vue-router,
-Chart.js; the Roboto font is bundled, nothing loads from a CDN).
+Chart.js, Leaflet for the IP map; the Roboto font is bundled, nothing loads
+from a CDN; only the map tiles come from OpenStreetMap).
 
 ```
 cd panel
@@ -583,6 +687,9 @@ host:
 | `PROXY_URL` | `http://127.0.0.1:8080` | where the proxy listens |
 | `PANEL_HOST` | `painel.localhost` | the `Host` header sent to it (must start with `admin.host`) |
 
+The dev server forwards the WebSocket of the live data too (`ws: true` in
+`vue.config.js`).
+
 ```
 set PROXY_URL=http://127.0.0.1:9000&& npm run serve      (Windows cmd: the program running only the panel)
 $env:PROXY_URL="http://127.0.0.1:9000"; npm run serve    (PowerShell)
@@ -594,10 +701,13 @@ Code layout:
 ```
 panel/src/
 ├── api.ts, session.ts, format.ts    API calls, login state (memory only), number and date formats
+├── live.ts                          the WebSocket of the live data (status and metrics)
+├── ipMap.ts                         the IP shown by the map window
 ├── router/                          screens and the sign-in guard
 ├── components/layout/               side bar, top bar, Star mark
 ├── components/ui/                   cards, pagination, status pills, drawer, password dialog...
 ├── components/charts/               Chart.js setup and the charts of Home
+├── components/ip/                   the clickable IP and the map window (Leaflet, loaded on first use)
 ├── views/                           one file per screen
 └── styles/tokens.css                colors, fonts and spacing of the whole panel
 ```
@@ -822,6 +932,12 @@ docker rm -f proxyserver          removes the container (settings and log files 
   nothing else is needed; with `-p`, publish `-p 443:443` too.
 - **HTTPS with your own certificate:** use `ssl.key_store` with a keystore in
   the settings folder (e.g. `/app/config/site.p12`).
+- **HTTP/3:** it uses UDP on the HTTPS port number. With the host network
+  nothing else is needed in Docker; open UDP 443 on the firewall of the host
+  (`ufw allow 443/udp`). With `-p`, publish `-p 443:443/udp` too.
+- **IP locations:** the cache `ip-locations.jsonl` is in the logs folder of
+  the host (`/etc/proxyserver/logs`) and survives a new container. The
+  container must reach `https://ipwho.is`.
 - **Signals:** `java` replaces the start shell (`exec`), so `docker stop`
   (SIGTERM) reaches the proxy and it stops gracefully.
 - The `HEALTHCHECK` checks that `HEALTH_PORT` accepts connections.
@@ -852,3 +968,7 @@ docker rm -f proxyserver          removes the container (settings and log files 
 | `503 Service Unavailable` | every backend is out (failures/health check) or full until `queue_timeout` |
 | `504 Gateway Timeout` | the backend did not answer within `read_timeout` |
 | `404` for everything | no app matches the domain/path; add an app without `domains` for the rest |
+| The browser never uses HTTP/3 | UDP blocked on the way (open UDP 443 on the firewall), or `"http3": false`; the browser moves to HTTP/3 only from the second request, and Server shows whether it runs |
+| Top bar says **Every 5 s** instead of **Live** | the WebSocket of the panel does not get through (a proxy in front of Star without WebSocket support, or the dev server without `ws: true`); the panel works with plain requests |
+| An IP stays on "Looking it up" | the daily limit was reached or ipwho.is did not answer (Settings → IP locations shows the error); private addresses have no location |
+| The IP map has no tiles | the browser cannot reach `tile.openstreetmap.org` |

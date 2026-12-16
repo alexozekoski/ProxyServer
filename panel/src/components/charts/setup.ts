@@ -62,7 +62,10 @@ export function aggregate(buckets: MetricBucket[], size: number): MetricBucket[]
       max_ms: Math.max(...group.map(b => b.max_ms)),
       bytes_in: group.reduce((n, b) => n + b.bytes_in, 0),
       bytes_out: group.reduce((n, b) => n + b.bytes_out, 0),
-      websockets: group.reduce((n, b) => n + b.websockets, 0)
+      websockets: group.reduce((n, b) => n + b.websockets, 0),
+      http1: group.reduce((n, b) => n + (b.http1 || 0), 0),
+      http2: group.reduce((n, b) => n + (b.http2 || 0), 0),
+      http3: group.reduce((n, b) => n + (b.http3 || 0), 0)
     })
   }
   return out

@@ -213,6 +213,8 @@ public final class PanelConfig {
     private void write(JsonObject merged) throws IOException {
         validateDailyFiles(LogFileService.KEY, merged.get(LogFileService.KEY));
         validateDailyFiles(ConsoleFileService.KEY, merged.get(ConsoleFileService.KEY));
+        validateDailyFiles(IpLocationService.KEY, merged.get(IpLocationService.KEY));
+        validateIpLocations(merged.get(IpLocationService.KEY));
         ProxyConfig.fromJson(merged, file.toAbsolutePath().getParent()).validate(); // throws IllegalArgumentException
         String text = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(merged) + System.lineSeparator();
         Path temp = file.resolveSibling(file.getFileName() + ".saving");
@@ -246,6 +248,24 @@ public final class PanelConfig {
                         ? current.getAsJsonArray().get(i) : null;
                 unmask(edited.getAsJsonArray().get(i), before, path + i + ".");
             }
+        }
+    }
+
+    private static void validateIpLocations(JsonElement section) {
+        if (section == null || !section.isJsonObject()) {
+            return; // validateDailyFiles already refused a section that is not an object
+        }
+        JsonObject json = section.getAsJsonObject();
+        String key = IpLocationService.KEY;
+        try {
+            if (json.has("max_age_days") && !json.get("max_age_days").isJsonNull() && json.get("max_age_days").getAsInt() < 1) {
+                throw new IllegalArgumentException(key + ".max_age_days must be 1 or more");
+            }
+            if (json.has("daily_limit") && !json.get("daily_limit").isJsonNull() && json.get("daily_limit").getAsInt() < 0) {
+                throw new IllegalArgumentException(key + ".daily_limit must be 0 (no limit) or more");
+            }
+        } catch (ClassCastException | IllegalStateException | NumberFormatException | UnsupportedOperationException ex) {
+            throw new IllegalArgumentException("Invalid " + key + ": " + ex.getMessage(), ex);
         }
     }
 

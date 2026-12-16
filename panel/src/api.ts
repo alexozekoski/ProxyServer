@@ -107,12 +107,18 @@ export interface MetricBucket {
   bytes_in: number
   bytes_out: number
   websockets: number
+  /** Requests by protocol: HTTP/1.x, HTTP/2 and HTTP/3 (absent from a proxy before HTTP/3). */
+  http1?: number
+  http2?: number
+  http3?: number
 }
 
 export interface Metrics {
   minutes: number
   now: number
   buckets: MetricBucket[]
+  /** Only the last minutes are in buckets (the live data between two full lists); the totals cover the whole range. */
+  tail?: boolean
   totals: {
     count: number
     none: number
@@ -124,8 +130,78 @@ export interface Metrics {
     avg_ms: number
     bytes_in: number
     bytes_out: number
+    http1?: number
+    http2?: number
+    http3?: number
   }
   apps: Record<string, number>
+}
+
+/** Where an IP is, from the cache of the IP locations (no lookup on the way). */
+export interface Place {
+  flag?: string
+  country_code?: string
+  country?: string
+  city?: string
+}
+
+/** A line of the IP locations cache: what ipwho.is answered, and when. */
+export interface IpLocationEntry {
+  ip: string
+  time: number
+  date?: string
+  success: boolean
+  message?: string
+  type?: string
+  continent?: string
+  continent_code?: string
+  country?: string
+  country_code?: string
+  region?: string
+  region_code?: string
+  city?: string
+  postal?: string
+  latitude?: number
+  longitude?: number
+  flag?: string
+  isp?: string
+  org?: string
+  domain?: string
+  asn?: number | string
+  timezone?: string
+  utc?: string
+}
+
+/**
+ * found: in the cache (stale: older than max_age_days, looked up again);
+ * pending: waiting for the lookup; private: a private or reserved address;
+ * invalid: not an IP; off: IP locations are turned off; unknown: not in the
+ * cache and not queued.
+ */
+/** The IP locations service: its settings, cache and lookups. */
+export interface IpLocationsState {
+  enabled: boolean
+  file: string
+  max_age_days: number
+  daily_limit: number
+  loaded: boolean
+  entries: number
+  queued: number
+  lookups_today: number
+  total_lookups: number
+  total_failures: number
+  paused_until: number
+  error: string | null
+}
+
+export interface IpLocation {
+  ip: string
+  status: 'found' | 'pending' | 'private' | 'invalid' | 'off' | 'unknown'
+  stale?: boolean
+  location?: IpLocationEntry
+  queued?: number
+  paused_until?: number
+  error?: string | null
 }
 
 export interface Exchange {
@@ -146,6 +222,7 @@ export interface Exchange {
   error: string | null
   protocol?: string | null
   tls?: boolean
+  place?: Place
 }
 
 export interface RequestsPage {
@@ -160,7 +237,7 @@ export interface RequestsPage {
   protocols?: string[]
 }
 
-export type ConnectionKind = 'http' | 'http2' | 'websocket'
+export type ConnectionKind = 'http' | 'http2' | 'http3' | 'websocket'
 
 export interface ActiveConnection {
   id: number
@@ -177,6 +254,7 @@ export interface ActiveConnection {
   method: string | null
   path: string | null
   host: string | null
+  place?: Place
 }
 
 export interface ClosedConnection {
@@ -196,6 +274,7 @@ export interface ClosedConnection {
   status: number
   outcome: string
   tls: string | null
+  place?: Place
 }
 
 export interface Connections {
@@ -294,6 +373,12 @@ export interface ServerInfo {
   tls_protocols?: string[]
   tls_cipher_suites?: number
   http2: boolean
+  /** HTTP/3 (QUIC on the UDP port of the same number), on the HTTPS port only. */
+  http3?: boolean
+  http3_running?: boolean
+  http3_port?: number
+  http3_connections?: number
+  http3_alt_svc?: string | null
   keep_alive: boolean
   virtual_thread: boolean
   backlog: number
@@ -473,5 +558,7 @@ export const api = {
   consoleFiles: () => call<LogFilesState>('GET', '/api/panel/console-files'),
   consoleLines: (name: string, page: number, size: number, q?: string) =>
     call<LogLines>('GET', `/api/panel/console-files/${encodeURIComponent(name)}${query({ page, size, q })}`),
-  consoleDownloadUrl: (name: string) => `/api/panel/console-files/${encodeURIComponent(name)}/download`
+  consoleDownloadUrl: (name: string) => `/api/panel/console-files/${encodeURIComponent(name)}/download`,
+  ipLocation: (ip: string) => call<IpLocation>('GET', `/api/panel/ip-location${query({ ip })}`),
+  ipLocations: () => call<IpLocationsState>('GET', '/api/panel/ip-locations')
 }
