@@ -115,7 +115,7 @@
           <img v-if="flagUrl(selected.place.country_code)" class="flag" :src="flagUrl(selected.place.country_code) || ''" alt="" width="22" height="15" />
           Where the client is
         </h3>
-        <IpLocationView :key="selected.client_ip" :ip="selected.client_ip" map-height="240px" compact />
+        <IpLocationView :key="selected.client_ip" :ip="selected.client_ip" map-height="240px" compact expandable />
       </section>
     </SideDrawer>
   </div>

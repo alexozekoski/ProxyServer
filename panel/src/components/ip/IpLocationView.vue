@@ -1,6 +1,14 @@
 <template>
   <div class="ip-location" :class="{ compact }">
-    <div v-if="hasMap" ref="mapBox" class="map" :style="{ height: mapHeight }" role="img" :aria-label="`Map around ${whereText || ip}`" />
+    <div v-if="hasMap" class="map-wrap">
+      <div ref="mapBox" class="map" :style="{ height: mapHeight }" role="img" :aria-label="`Map around ${whereText || ip}`" />
+      <!-- a small map opens big in the middle of the screen -->
+      <button v-if="expandable" type="button" class="expand" title="Open the map bigger" aria-label="Open the map bigger" @click="expand">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
 
     <div v-else class="state" :class="stateTone">
       <span v-if="waiting" class="spin" aria-hidden="true" />
@@ -37,13 +45,27 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Map as LeafletMap, TileLayerOptions } from './leaflet'
 import { api, IpLocation, IpLocationEntry } from '@/api'
 import { clock, dateTime } from '@/format'
+import { ipMap } from '@/ipMap'
 
 /**
  * Where an IP is: the map (Leaflet and OpenStreetMap), the details and when
  * it was looked up; while the background lookup runs it asks again every
  * 2.5 seconds. In the IP window and in the details of a request.
  */
-const props = withDefaults(defineProps<{ ip: string; mapHeight?: string; compact?: boolean }>(), { mapHeight: '320px', compact: false })
+const props = withDefaults(
+  defineProps<{
+    ip: string
+    mapHeight?: string
+    compact?: boolean
+    /** a button on the map opens it big, in the IP window */
+    expandable?: boolean
+    /** the mouse wheel zooms the map (in the window; not in a page that scrolls) */
+    wheelZoom?: boolean
+    /** what is already known about the IP: drawn at once, without asking again */
+    initial?: IpLocation | null
+  }>(),
+  { mapHeight: '320px', compact: false, expandable: false, wheelZoom: false, initial: null }
+)
 const emit = defineEmits<{ (e: 'entry', value: IpLocationEntry | null): void }>()
 
 const result = ref<IpLocation | null>(null)
@@ -158,7 +180,7 @@ async function drawMap() {
   const L = await import(/* webpackChunkName: "map" */ './leaflet')
   if (mapBox.value !== box || !box.isConnected) return
   const center: [number, number] = [e.latitude, e.longitude]
-  map = L.map(box, { scrollWheelZoom: false, attributionControl: true }).setView(center, zoomOf())
+  map = L.map(box, { scrollWheelZoom: props.wheelZoom, attributionControl: true }).setView(center, zoomOf())
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
     // the panel sends no referrer; the OpenStreetMap tiles want to know the site that asks
@@ -188,10 +210,20 @@ watch(
     result.value = null
     error.value = null
     tries = 0
-    if (value) load()
+    if (!value) return
+    const known = props.initial
+    if (known && known.ip === value && known.status === 'found' && !known.stale) {
+      result.value = known // nothing to ask: the map draws now
+    } else {
+      load()
+    }
   },
   { immediate: true }
 )
+
+function expand() {
+  ipMap.show(props.ip, mapBox.value ? mapBox.value.getBoundingClientRect() : null, result.value)
+}
 
 watch(entry, value => emit('entry', value), { immediate: true })
 
@@ -201,7 +233,8 @@ watch(
   key => {
     if (key) drawMap()
     else removeMap()
-  }
+  },
+  { immediate: true }
 )
 
 onBeforeUnmount(() => {
@@ -214,6 +247,37 @@ onBeforeUnmount(() => {
 .ip-location {
   display: grid;
   gap: 16px;
+}
+
+.map-wrap {
+  position: relative;
+}
+
+.expand {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(22, 32, 58, 0.25);
+  cursor: pointer;
+}
+
+.expand:hover {
+  background: var(--sign);
+  color: var(--sign-text);
+}
+
+.expand:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
 }
 
 .map {

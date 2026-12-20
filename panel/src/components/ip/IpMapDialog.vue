@@ -1,8 +1,8 @@
 <template>
   <teleport to="body">
     <div v-if="ip" class="layer" @keydown.esc="ipMap.close()">
-      <div class="scrim" @click="ipMap.close()" />
-      <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="ip-map-title">
+      <div ref="scrim" class="scrim" @click="ipMap.close()" />
+      <section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="ip-map-title">
         <header class="head">
           <div class="who">
             <h2 id="ip-map-title">
@@ -19,7 +19,7 @@
           </button>
         </header>
 
-        <IpLocationView :key="ip" :ip="ip" @entry="entry = $event" />
+        <IpLocationView :key="ip" :ip="ip" :initial="ipMap.known.value" map-height="min(58vh, 560px)" wheel-zoom @entry="entry = $event" />
       </section>
     </div>
   </teleport>
@@ -33,8 +33,36 @@ import { ipMap } from '@/ipMap'
 import { flagUrl } from './flags'
 
 const ip = ipMap.ip
-const entry = ref<IpLocationEntry | null>(null)
+const entry = ref<IpLocationEntry | null>(ipMap.known.value?.location || null)
 const closeButton = ref<HTMLButtonElement | null>(null)
+const dialog = ref<HTMLElement | null>(null)
+const scrim = ref<HTMLElement | null>(null)
+
+/**
+ * The window grows out of the small map it was opened from (or out of the
+ * middle of the screen): it starts with the size and place of the map and
+ * goes to its own, while the page behind darkens.
+ */
+function grow() {
+  const box = dialog.value
+  if (!box || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const to = box.getBoundingClientRect()
+  const from = ipMap.from.value
+  let start = 'scale(0.94)'
+  if (from && to.width > 0 && to.height > 0) {
+    const dx = from.left + from.width / 2 - (to.left + to.width / 2)
+    const dy = from.top + from.height / 2 - (to.top + to.height / 2)
+    start = `translate(${dx}px, ${dy}px) scale(${from.width / to.width}, ${from.height / to.height})`
+  }
+  box.animate(
+    [
+      { transform: start, opacity: from ? 0.85 : 0, borderRadius: '12px' },
+      { transform: 'none', opacity: 1 }
+    ],
+    { duration: from ? 380 : 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+  )
+  scrim.value?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' })
+}
 
 const flag = computed(() => flagUrl(entry.value?.country_code))
 const whereText = computed(() => {
@@ -45,10 +73,11 @@ const whereText = computed(() => {
 watch(
   ip,
   async value => {
-    entry.value = null
+    entry.value = ipMap.known.value?.location || null
     if (value) {
       await nextTick()
-      closeButton.value?.focus()
+      grow()
+      closeButton.value?.focus({ preventScroll: true })
     }
   },
   { immediate: true }
@@ -73,7 +102,8 @@ watch(
 
 .dialog {
   position: relative;
-  width: min(760px, 100%);
+  width: min(1100px, 100%);
+  transform-origin: center;
   max-height: calc(100vh - 32px);
   overflow: auto;
   background: var(--surface);
