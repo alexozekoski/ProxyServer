@@ -7,11 +7,12 @@
         <SegmentedControl v-model="state" :options="stateOptions" label="Thread state" />
         <label class="auto push"><input v-model="live" type="checkbox" /><span>Live</span></label>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" :class="{ busy: threadsPending && threads }">
         <table class="data">
           <thead>
             <tr>
               <th>Thread</th>
+              <th>Origin</th>
               <th>State</th>
               <th class="num">CPU time</th>
               <th class="num">Blocked</th>
@@ -27,6 +28,9 @@
                   #{{ item.id }}<span v-if="item.daemon" class="tag light">daemon</span><span v-if="item.priority !== 5" class="tag light">priority {{ item.priority }}</span>
                 </div>
               </td>
+              <td>
+                <span v-if="item.origin" class="origin" :class="item.origin" :title="originHint(item)">{{ originName(item.origin) }}</span>
+              </td>
               <td><span class="thread-state" :class="stateClass(item.state)"><span class="dot" aria-hidden="true" />{{ stateName(item.state) }}</span></td>
               <td class="num nowrap strong t-info">{{ item.cpu_ms >= 0 ? millis(item.cpu_ms) : '–' }}</td>
               <td class="num" :class="countClass(item.blocked_count, 't-warn')">{{ num(item.blocked_count) }}</td>
@@ -35,16 +39,19 @@
             </tr>
           </tbody>
         </table>
+        <div v-if="!threads && !threadsError" class="skeleton-pad"><SkeletonBlock kind="rows" :count="10" height="380px" /></div>
         <EmptyState v-if="threads && threads.items.length === 0" title="No thread in this state" />
       </div>
       <PaginationBar v-model:page="pageNumber" v-model:size="size" :total="threads?.total || 0" />
       <p class="muted small pad">
-        Requests run on virtual threads, which the JVM does not list: they run on the ForkJoinPool workers shown here.
+        Native: a thread the JVM creates by itself (references, signals, the I/O pollers such as MasterPoller, the ForkJoinPool workers
+        that carry the virtual threads). Requests run on virtual threads, which the JVM does not list: they run on those workers.
       </p>
     </PanelCard>
 
     <SideDrawer :open="selectedId !== null" :title="detail?.name || 'Thread'" :subtitle="detail ? `Thread #${detail.id}` : ''" width="760px" @close="close">
       <p v-if="detailError" class="problem">{{ detailError }}</p>
+      <p v-else-if="!detail" class="drawer-loading"><span class="spin" aria-hidden="true" /> Loading the thread…</p>
       <template v-if="detail">
         <dl class="drawer-facts">
           <div><dt>State</dt><dd><span class="thread-state" :class="stateClass(detail.state)"><span class="dot" aria-hidden="true" />{{ stateName(detail.state) }}</span></dd></div>
@@ -53,6 +60,10 @@
           <div><dt>Waited</dt><dd>{{ num(detail.waited_count) }} times</dd></div>
           <div><dt>Kind</dt><dd>{{ detail.daemon ? 'Daemon' : 'Normal' }}, priority {{ detail.priority }}</dd></div>
           <div><dt>Running native code</dt><dd>{{ detail.in_native ? 'Yes' : 'No' }}</dd></div>
+          <div v-if="detail.origin">
+            <dt>Created by</dt>
+            <dd><span class="origin" :class="detail.origin" :title="originHint(detail)">{{ originName(detail.origin) }}</span> <span class="muted small">{{ detail.origin === 'jvm' ? 'the JVM' : 'Star' }}, group {{ detail.group || '–' }}</span></dd>
+          </div>
         </dl>
         <p v-if="detail.lock" class="lock-line">
           Waiting on <span class="mono">{{ detail.lock }}</span>
@@ -77,6 +88,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { api, ThreadDetail, ThreadsPage } from '@/api'
 import { countClass, millis, num } from '@/format'
 
@@ -88,6 +100,9 @@ const pageNumber = ref(1)
 const size = ref(50)
 const threads = ref<ThreadsPage | null>(null)
 const threadsError = ref<string | null>(null)
+// a load the screen asked for (state, page, size): the list shows that it is loading
+const threadsPending = ref(false)
+let lastLoad = 0
 
 const STATE_NAMES: Record<string, string> = {
   RUNNABLE: 'Running',
@@ -121,15 +136,32 @@ const stateOptions = computed(() => {
 const threadsSubtitle = computed(() => {
   const summary = threads.value?.summary
   if (!summary) return 'Threads of the JVM'
-  return `${num(summary.live)} live, ${num(summary.daemon)} daemon, peak ${num(summary.peak)}, ${num(summary.started)} started since the start`
+  const origins = threads.value?.origins
+  const split = origins ? ` (${num(origins.jvm)} native, ${num(origins.app)} of Star)` : ''
+  return `${num(summary.live)} live${split}, ${num(summary.daemon)} daemon, peak ${num(summary.peak)}, ${num(summary.started)} started since the start`
 })
 
-async function loadThreads() {
+function originName(origin: string): string {
+  return origin === 'jvm' ? 'Native' : 'Star'
+}
+
+function originHint(item: { origin?: string | null; group?: string | null }): string {
+  const group = item.group ? ` (group ${item.group})` : ''
+  return item.origin === 'jvm' ? `Native: created by the JVM itself, not by Star${group}` : `Created by Star${group}`
+}
+
+async function loadThreads(asked = true) {
+  const mine = ++lastLoad
+  if (asked) threadsPending.value = true
   try {
-    threads.value = await api.threads({ page: pageNumber.value, size: size.value, state: state.value, sort: 'cpu' })
+    const answer = await api.threads({ page: pageNumber.value, size: size.value, state: state.value, sort: 'cpu' })
+    if (mine !== lastLoad) return // a newer load was asked
+    threads.value = answer
     threadsError.value = null
   } catch (e) {
-    threadsError.value = e instanceof Error ? e.message : String(e)
+    if (mine === lastLoad) threadsError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    if (mine === lastLoad) threadsPending.value = false
   }
 }
 
@@ -147,7 +179,7 @@ watch(pageNumber, () => loadThreads())
 // refreshed every 4 seconds while Live is on and the tab is visible
 loadThreads()
 const timer = window.setInterval(() => {
-  if (live.value && document.visibilityState === 'visible') loadThreads()
+  if (live.value && document.visibilityState === 'visible' && !threadsPending.value) loadThreads(false)
 }, 4000)
 
 function shortLock(lock: string | null): string {
@@ -261,6 +293,28 @@ onBeforeUnmount(() => {
 
 .thread-name {
   overflow-wrap: anywhere;
+}
+
+.origin {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+/* the JVM's own threads stand out */
+.origin.jvm {
+  background: var(--sign);
+  color: var(--sign-text);
+}
+
+.origin.app {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+  padding: 3px 7px;
 }
 
 .thread-state {

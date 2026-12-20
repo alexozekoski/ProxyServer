@@ -1,6 +1,7 @@
 <template>
   <teleport to="body">
-    <transition name="drawer">
+    <!-- the panel slides in from the right while the page behind darkens -->
+    <transition name="drawer" :duration="{ enter: 320, leave: 220 }">
       <div v-if="open" class="layer" @keydown.esc="emit('close')">
         <div class="scrim" @click="emit('close')" />
         <aside ref="panel" class="drawer" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1" :style="{ width }">
@@ -96,23 +97,31 @@ header h2 {
   padding: 18px 22px 28px;
 }
 
-.drawer-enter-active,
-.drawer-leave-active {
-  transition: opacity 0.18s ease;
+.drawer-enter-active .scrim {
+  transition: opacity 0.25s ease;
 }
 
-.drawer-enter-active .drawer,
-.drawer-leave-active .drawer {
-  transition: transform 0.22s ease;
+.drawer-leave-active .scrim {
+  transition: opacity 0.2s ease;
 }
 
-.drawer-enter-from,
-.drawer-leave-to {
+.drawer-enter-from .scrim,
+.drawer-leave-to .scrim {
   opacity: 0;
+}
+
+/* opening: fast, then slowing down at its place; closing: it speeds away */
+.drawer-enter-active .drawer {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease;
+}
+
+.drawer-leave-active .drawer {
+  transition: transform 0.22s cubic-bezier(0.4, 0, 1, 1);
 }
 
 .drawer-enter-from .drawer,
 .drawer-leave-to .drawer {
-  transform: translateX(24px);
+  transform: translateX(100%);
+  box-shadow: none;
 }
 </style>

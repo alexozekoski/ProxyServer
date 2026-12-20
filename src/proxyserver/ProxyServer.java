@@ -32,11 +32,13 @@ import proxyserver.panel.PanelLive;
  * ends (Ctrl+C or a stop signal).
  *
  * <pre>
- * java -jar ProxyServer.jar [proxy.json]
+ * java -jar ProxyServer.jar [env.json]
  * </pre>
  *
  * Without an argument it uses {@value #DEFAULT_CONFIG} next to the jar (the
- * server's config in {@code dist/}), or else the one in the current folder.
+ * server's config in {@code dist/}), or else the one in the current folder
+ * ({@value #LEGACY_CONFIG}, the name of older versions, when there is no
+ * {@value #DEFAULT_CONFIG}).
  * When neither exists (running from the IDE, for instance) it runs only the
  * panel, on port {@value #PANEL_ONLY_PORT}, only for this machine, with the
  * login {@value #PANEL_ONLY_LOGIN} / {@value #PANEL_ONLY_LOGIN}; saving the
@@ -48,9 +50,10 @@ import proxyserver.panel.PanelLive;
  * {@code public} folder next to the jar) answers on the ports of the proxy for
  * the hosts that start with that prefix ({@code painel.<ip or domain>}); with
  * {@code admin.port} it also opens on a port of its own. {@code log_files}
- * turns on the daily files of the requests; {@code console_files} (on by
- * default) saves what is printed on the terminal to daily files; the old files
- * of both are deleted by a background service ({@link LogCleanupService}).
+ * (on by default) writes the requests to daily files; {@code console_files}
+ * (on by default) saves what is printed on the terminal (the start, the stop,
+ * the errors) to daily files; the old files of both are deleted by a
+ * background service ({@link LogCleanupService}).
  *
  * @author alexo
  */
@@ -59,7 +62,13 @@ public class ProxyServer {
     /**
      * Name of the settings file used when none is given.
      */
-    public static final String DEFAULT_CONFIG = "proxy.json";
+    public static final String DEFAULT_CONFIG = "env.json";
+
+    /**
+     * Name of the settings file of older versions, still read when there is
+     * no {@value #DEFAULT_CONFIG}.
+     */
+    public static final String LEGACY_CONFIG = "proxy.json";
 
     /**
      * Port of the panel when there is no settings file (only the panel runs).
@@ -116,6 +125,10 @@ public class ProxyServer {
         ConsoleFileService console = new ConsoleFileService(configFile);
         console.capture();
         console.start();
+        if (args.length == 0 && LEGACY_CONFIG.equals(String.valueOf(configFile.getFileName()))) {
+            System.out.println("Settings read from " + configFile + ": rename it to " + DEFAULT_CONFIG
+                    + " (" + LEGACY_CONFIG + " is the name of older versions)");
+        }
 
         github.alexozekoski.http.proxyio.ProxyServer proxy;
         if (panelOnly) {
@@ -141,10 +154,11 @@ public class ProxyServer {
         Scheduler.setRecentlyFinishedSize(RECENT_SCHEDULERS); // the Schedulers screen lists the last finished ones
         proxy.forEachServer(server -> {
             server.setRecentConnectionsSize(RECENT_CONNECTIONS);
-            server.setAction(null); // no line per route from the Server: the access log below has one per request
+            server.setAction(null); // no line per route from the Server: the requests go to the log files
         });
+        // the requests go to the history of the panel and to the request log files, not to the
+        // terminal: the terminal is for the start, the stop and the errors
         proxy.setAccessLog(exchange -> {
-            System.out.println(exchange);
             history.add(exchange);
             logFiles.log(exchange);
             ipLocations.offer(exchange.getClientIp());
@@ -209,17 +223,23 @@ public class ProxyServer {
     }
 
     /**
-     * {@value #DEFAULT_CONFIG} next to the jar when it exists (dist/proxy.json
+     * {@value #DEFAULT_CONFIG} next to the jar when it exists (dist/env.json
      * on the server, whatever the current folder), otherwise in the current
-     * folder; {@code null} when neither exists.
+     * folder; then the same for {@value #LEGACY_CONFIG}, the name of older
+     * versions; {@code null} when none exists.
      */
     private static Path defaultConfig() {
-        Path besideJar = besideJar(DEFAULT_CONFIG);
-        if (besideJar != null && Files.isRegularFile(besideJar)) {
-            return besideJar;
+        for (String name : new String[]{DEFAULT_CONFIG, LEGACY_CONFIG}) {
+            Path besideJar = besideJar(name);
+            if (besideJar != null && Files.isRegularFile(besideJar)) {
+                return besideJar;
+            }
+            Path current = Path.of(name);
+            if (Files.isRegularFile(current)) {
+                return current;
+            }
         }
-        Path current = Path.of(DEFAULT_CONFIG);
-        return Files.isRegularFile(current) ? current : null;
+        return null;
     }
 
     /**

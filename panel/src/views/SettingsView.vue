@@ -39,6 +39,7 @@
     </PanelCard>
 
     <!-- read-only map -->
+    <SkeletonBlock v-if="!view && !loadError" height="420px" />
     <template v-if="config && !editing">
       <PanelCard title="Ports" subtitle="Where the proxy listens">
         <div class="ports">
@@ -162,7 +163,7 @@
           </PanelCard>
           <PanelCard title="Log files">
             <dl class="kv">
-              <div><dt>State</dt><dd :class="config.log_files && config.log_files.enabled ? 't-ok' : 't-muted'">{{ config.log_files && config.log_files.enabled ? 'On' : 'Off' }}</dd></div>
+              <div><dt>State</dt><dd :class="logFilesOn ? 't-ok' : 't-muted'">{{ logFilesOn ? 'On' : 'Off' }}</dd></div>
               <div><dt>Folder</dt><dd class="mono">{{ (config.log_files && config.log_files.folder) || 'logs' }}</dd></div>
               <div><dt>Kept for</dt><dd>{{ keepDaysText }}</dd></div>
             </dl>
@@ -202,6 +203,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import PasswordDialog from '@/components/ui/PasswordDialog.vue'
 import { api, ConfigView, IpLocationsState, JsonObject } from '@/api'
 import { duration, millis, num } from '@/format'
@@ -240,6 +242,8 @@ const location = computed(() => {
 })
 const allowList = computed<string[]>(() => (config.value?.admin && Array.isArray(config.value.admin.allow) ? config.value.admin.allow : []))
 const http3On = computed(() => config.value?.http3 !== false)
+// the request log files are on unless "log_files": {"enabled": false}
+const logFilesOn = computed(() => config.value?.log_files?.enabled !== false)
 
 /** "ip_locations" of the file, with the defaults of the proxy. */
 const ipSettings = computed(() => {

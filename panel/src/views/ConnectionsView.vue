@@ -72,8 +72,9 @@
           </tbody>
         </table>
 
+        <div v-if="!data && !error" class="skeleton-pad"><SkeletonBlock kind="rows" :count="8" height="300px" /></div>
         <EmptyState
-          v-if="(view === 'open' ? openFiltered : closedFiltered).length === 0"
+          v-if="data && (view === 'open' ? openFiltered : closedFiltered).length === 0"
           :title="view === 'open' ? 'No open connections match' : 'No closed connections match'"
           :text="view === 'closed' ? 'Each port keeps its last 500 closed connections.' : undefined"
         />
@@ -89,6 +90,7 @@ import PanelCard from '@/components/ui/PanelCard.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import IpAddress from '@/components/ip/IpAddress.vue'
 import { api, ConnectionKind, Connections } from '@/api'
 import { usePolling } from '@/composables/usePolling'

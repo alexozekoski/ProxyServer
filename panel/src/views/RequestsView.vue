@@ -29,7 +29,7 @@
 
       <p v-if="error" class="problem">{{ error }}</p>
 
-      <div class="table-wrap">
+      <div class="table-wrap" :class="{ busy: pending && page }">
         <table class="data">
           <thead>
             <tr>
@@ -74,6 +74,7 @@
             </tr>
           </tbody>
         </table>
+        <div v-if="!page && !error" class="skeleton-pad"><SkeletonBlock kind="rows" :count="10" height="380px" /></div>
         <EmptyState
           v-if="page && page.items.length === 0"
           title="No requests match"
@@ -82,7 +83,7 @@
       </div>
 
       <PaginationBar v-if="page" v-model:page="pageNumber" v-model:size="size" :total="page.total" />
-      <p v-if="page" class="kept">The panel keeps the last {{ num(page.capacity) }} requests in memory; turn on log files to keep them all.</p>
+      <p v-if="page" class="kept">The panel keeps the last {{ num(page.capacity) }} requests in memory; the request log files keep them all.</p>
     </PanelCard>
 
     <SideDrawer :open="!!selected" :title="selected ? `${selected.method} ${selected.target}` : ''" :subtitle="selected ? dateTime(selected.time) : ''" @close="selected = null">
@@ -108,6 +109,14 @@
         <div v-if="selected.error" class="wide"><dt>Error</dt><dd class="err">{{ selected.error }}</dd></div>
         <div class="wide"><dt>Path</dt><dd class="mono break">{{ selected.target }}</dd></div>
       </dl>
+      <!-- the IP is in the cache of the IP locations: the map and its details right here -->
+      <section v-if="selected && selected.place" class="where">
+        <h3 class="where-title">
+          <img v-if="flagUrl(selected.place.country_code)" class="flag" :src="flagUrl(selected.place.country_code) || ''" alt="" width="22" height="15" />
+          Where the client is
+        </h3>
+        <IpLocationView :key="selected.client_ip" :ip="selected.client_ip" map-height="240px" compact />
+      </section>
     </SideDrawer>
   </div>
 </template>
@@ -120,7 +129,10 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import IpAddress from '@/components/ip/IpAddress.vue'
+import IpLocationView from '@/components/ip/IpLocationView.vue'
+import { flagUrl } from '@/components/ip/flags'
 import { api, Exchange, RequestsPage } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { bytes, clock, dateTime, millis, num, timeClass, verbClass } from '@/format'
@@ -154,7 +166,7 @@ const statusOptions = [
 
 const filtered = computed(() => !!(debounced.value || status.value || app.value || method.value || protocol.value))
 
-const { data: page, error, refresh } = usePolling<RequestsPage>(
+const { data: page, error, pending, refresh } = usePolling<RequestsPage>(
   () =>
     api.requests({
       page: pageNumber.value,
@@ -268,6 +280,26 @@ watch(pageNumber, () => refresh())
   padding: 0 20px 14px;
   font-size: var(--text-xs);
   color: var(--ink-3);
+}
+
+.where {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.where-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-lg);
+  margin: 0 0 12px;
+}
+
+.where-title .flag {
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(22, 32, 58, 0.18);
+  object-fit: cover;
 }
 
 .details {

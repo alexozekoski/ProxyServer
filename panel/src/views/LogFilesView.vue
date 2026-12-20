@@ -4,11 +4,12 @@
 
     <!-- the terminal of today, live -->
     <PanelCard v-if="kind.live" title="Today" :subtitle="todayFile ? `${todayFile.name}, ${bytes(todayFile.size)}` : 'What the program prints, as it prints it'">
-      <LogViewer v-if="todayFile" :name="todayFile.name" :load="kind.lines" followable following height="52vh" :size="500" />
+      <SkeletonBlock v-if="!state && !error" height="52vh" />
+      <LogViewer v-else-if="todayFile" :name="todayFile.name" :load="kind.lines" followable height="52vh" :size="500" />
       <EmptyState
         v-else-if="state"
         title="Nothing saved today yet"
-        :text="state.enabled ? 'The file of today appears with the next line the program prints.' : 'Turn on saving the terminal output below.'"
+        :text="state.enabled ? 'The file of today appears with the next line the program prints.' : kind.emptyOff"
       />
     </PanelCard>
 
@@ -17,29 +18,15 @@
         <span class="state" :class="{ on: state?.enabled }">{{ state?.enabled ? 'On' : 'Off' }}</span>
       </template>
 
-      <form class="settings" @submit.prevent="askPassword">
-        <label class="switch">
-          <input v-model="form.enabled" type="checkbox" />
-          <span>{{ kind.switchLabel }}</span>
-        </label>
-        <label class="field">
-          <span>Keep files for</span>
-          <span class="with-unit">
-            <input v-model.number="form.keep_days" class="input" type="number" min="0" step="1" />
-            <span class="muted">days</span>
-          </span>
-          <small class="muted">0 keeps them all. Default {{ kind.defaultDays }}.</small>
-        </label>
-        <label class="field grow">
-          <span>Folder</span>
-          <input v-model="form.folder" class="input" placeholder="logs" />
-          <small class="muted">Relative to the settings file. Now: <code>{{ state?.folder }}</code></small>
-        </label>
-        <div class="save">
-          <button class="btn btn-primary" type="submit" :disabled="!changed">Save</button>
-          <span v-if="saved" class="ok">Saved</span>
-        </div>
-      </form>
+      <!-- read only: these settings live in the settings file (env.json), not on this screen -->
+      <dl v-if="state" class="facts">
+        <div><dt>Kept for</dt><dd>{{ state.keep_days ? `${state.keep_days} days` : 'Forever' }}</dd></div>
+        <div class="wide"><dt>Folder</dt><dd class="mono">{{ state.folder }}</dd></div>
+      </dl>
+      <p class="muted small">
+        Set in the settings file, <code>env.json</code>: <code>"{{ kind.key }}": {"enabled": true, "folder": "logs", "keep_days": {{ kind.defaultDays }}}</code>
+        (the folder is relative to the file). A change there applies by itself, without a restart.
+      </p>
       <p v-if="state?.error" class="problem">Last error: {{ state.error }}</p>
       <p v-if="state" class="muted small">
         {{ num(state.lines_written) }} lines written since the start<template v-if="state.lines_dropped">, {{ num(state.lines_dropped) }} lost (the disk could not keep up)</template>.
@@ -83,6 +70,7 @@
           </tbody>
         </table>
         <EmptyState v-else-if="state" title="No files yet" :text="state.enabled ? kind.emptyOn : kind.emptyOff" />
+        <div v-else-if="!error" class="skeleton-pad"><SkeletonBlock kind="rows" :count="4" height="150px" /></div>
       </div>
     </PanelCard>
 
@@ -90,17 +78,16 @@
       <LogViewer v-if="viewing" :name="viewing" :load="kind.lines" :followable="isToday(viewing)" />
     </SideDrawer>
 
-    <PasswordDialog :open="confirming" :busy="saving" :error="saveError" @confirm="save" @cancel="confirming = false" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
-import PasswordDialog from '@/components/ui/PasswordDialog.vue'
 import LogViewer from '@/components/ui/LogViewer.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { api, LogFilesState, LogLines } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { bytes, clock, dateTime, num } from '@/format'
@@ -109,8 +96,6 @@ interface Kind {
   key: string
   title: string
   subtitle: string
-  switchLabel: string
-  defaultEnabled: boolean
   defaultDays: number
   live: boolean
   emptyOn: string
@@ -125,12 +110,10 @@ const KINDS: Record<string, Kind> = {
     key: 'log_files',
     title: 'Request log files',
     subtitle: 'One file per day with every request, written by the log service',
-    switchLabel: 'Write request log files',
-    defaultEnabled: false,
     defaultDays: 30,
     live: false,
     emptyOn: 'The first file appears with the next request.',
-    emptyOff: 'Turn on request log files above to start writing them.',
+    emptyOff: 'Off: "log_files": {"enabled": false} in env.json.',
     state: api.logFiles,
     lines: api.logLines,
     download: api.logDownloadUrl
@@ -138,13 +121,11 @@ const KINDS: Record<string, Kind> = {
   console: {
     key: 'console_files',
     title: 'Saving the terminal',
-    subtitle: 'Everything the program prints (and its errors), one file per day',
-    switchLabel: 'Save the terminal output',
-    defaultEnabled: true,
+    subtitle: 'What the program prints: the start, the stop and the errors (the requests are in the log files), one file per day',
     defaultDays: 7,
     live: true,
     emptyOn: 'The first file appears with the next line the program prints.',
-    emptyOff: 'Turn on saving the terminal output above.',
+    emptyOff: 'Off: "console_files": {"enabled": false} in env.json.',
     state: api.consoleFiles,
     lines: api.consoleLines,
     download: api.consoleDownloadUrl
@@ -155,7 +136,7 @@ const props = withDefaults(defineProps<{ kind?: 'requests' | 'console' }>(), { k
 // the route gives the kind (the screen is created again for each route)
 const kind = computed<Kind>(() => KINDS[props.kind] || KINDS.requests)
 
-const { data: state, error, refresh } = usePolling<LogFilesState>(() => kind.value.state(), 5000)
+const { data: state, error } = usePolling<LogFilesState>(() => kind.value.state(), 5000)
 const cleanup = computed(() => state.value?.cleanup || null)
 const todayFile = computed(() => state.value?.files.find(f => f.current) || null)
 
@@ -170,60 +151,6 @@ function deletedOn(name: string): string {
   if (!days || !match) return 'Kept'
   const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days)
   return day.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
-// the form starts from the settings and keeps what the user typed
-const form = reactive({ enabled: kind.value.defaultEnabled, keep_days: kind.value.defaultDays, folder: 'logs' })
-const original = reactive({ enabled: kind.value.defaultEnabled, keep_days: kind.value.defaultDays, folder: 'logs' })
-let loaded = false
-
-async function loadSettings() {
-  const view = await api.config()
-  const section = view.config[kind.value.key] || {}
-  original.enabled = typeof section.enabled === 'boolean' ? section.enabled : kind.value.defaultEnabled
-  original.keep_days = typeof section.keep_days === 'number' ? section.keep_days : kind.value.defaultDays
-  original.folder = section.folder || 'logs'
-  Object.assign(form, original)
-  loaded = true
-}
-loadSettings().catch(() => undefined)
-
-const changed = computed(
-  () => loaded && (form.enabled !== original.enabled || form.keep_days !== original.keep_days || form.folder.trim() !== original.folder)
-)
-
-const confirming = ref(false)
-const saving = ref(false)
-const saveError = ref<string | null>(null)
-const saved = ref(false)
-
-function askPassword() {
-  if (!Number.isInteger(form.keep_days) || form.keep_days < 0) {
-    return
-  }
-  saveError.value = null
-  confirming.value = true
-}
-
-async function save(password: string) {
-  saving.value = true
-  saveError.value = null
-  try {
-    const view = await api.config()
-    const config = view.config
-    const key = kind.value.key
-    config[key] = { ...(config[key] || {}), enabled: form.enabled, keep_days: form.keep_days, folder: form.folder.trim() || 'logs' }
-    await api.saveConfig(password, config)
-    confirming.value = false
-    saved.value = true
-    window.setTimeout(() => (saved.value = false), 3000)
-    await loadSettings()
-    await refresh()
-  } catch (e) {
-    saveError.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    saving.value = false
-  }
 }
 
 const viewing = ref<string | null>(null)
@@ -246,59 +173,36 @@ const viewing = ref<string | null>(null)
   color: var(--ok-text);
 }
 
-.settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 18px 28px;
-}
-
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 600;
-  height: 36px;
-  margin-top: 22px;
-}
-
-.switch input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--sign);
-}
-
-.field {
+.facts {
   display: grid;
-  gap: 6px;
-  font-weight: 500;
-  font-size: var(--text-sm);
+  grid-template-columns: auto 1fr;
+  gap: 12px 28px;
+  margin: 0 0 10px;
 }
 
-.field.grow {
-  flex: 1 1 260px;
+.facts dt {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
 }
 
-.with-unit {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.with-unit .input {
-  width: 100px;
-}
-
-.save {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 22px;
-}
-
-.ok {
-  color: var(--ok-text);
+.facts dd {
+  margin: 3px 0 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.facts dd.mono {
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .facts .wide {
+    grid-column: 1 / -1;
+  }
 }
 
 .small {

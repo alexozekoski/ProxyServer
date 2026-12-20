@@ -1,6 +1,6 @@
 const { defineConfig } = require('@vue/cli-service')
 
-// The proxy you run locally (port of proxy.json) and the host of its panel (admin.host).
+// The proxy you run locally (port of env.json) and the host of its panel (admin.host).
 // *.localhost always points to this machine, so painel.localhost reaches the local proxy.
 const PROXY = process.env.PROXY_URL || 'http://127.0.0.1:8080'
 const PANEL_HOST = process.env.PANEL_HOST || 'painel.localhost'

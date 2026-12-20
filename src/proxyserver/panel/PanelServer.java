@@ -16,6 +16,7 @@ import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -180,6 +181,58 @@ final class PanelServer {
     }
 
     /**
+     * The platform threads alive now, by id: the {@link ThreadMXBean} gives
+     * ids and names only, the thread group comes from the thread itself.
+     */
+    private static Map<Long, Thread> liveThreads() {
+        ThreadGroup root = Thread.currentThread().getThreadGroup();
+        while (root.getParent() != null) {
+            root = root.getParent();
+        }
+        Thread[] all = new Thread[root.activeCount() * 2 + 16];
+        int count = root.enumerate(all, true);
+        Map<Long, Thread> map = new HashMap<>();
+        for (int i = 0; i < count; i++) {
+            map.put(all[i].threadId(), all[i]);
+        }
+        return map;
+    }
+
+    /**
+     * Whether the JVM created the thread by itself ("native"), not this
+     * program: the threads of the {@code system} group (Reference Handler,
+     * Finalizer, Signal Dispatcher, Attach Listener...), the innocuous threads
+     * of the JDK (Common-Cleaner, the I/O pollers such as MasterPoller) and
+     * the carriers of the virtual threads. A platform thread that a virtual
+     * thread of this program creates is in the {@code VirtualThreads} group,
+     * so it counts as this program's.
+     */
+    static boolean isJvmThread(Thread thread) {
+        if (thread == null) {
+            return false;
+        }
+        if (thread.getClass().getName().startsWith("jdk.internal.") || "DestroyJavaVM".equals(thread.getName())) {
+            return true; // InnocuousThread, CarrierThread; the launcher's thread after main
+        }
+        ThreadGroup group = thread.getThreadGroup();
+        if (group == null) {
+            return false; // ended meanwhile
+        }
+        String name = group.getName();
+        return group.getParent() == null || "InnocuousThreadGroup".equals(name) || "CarrierThreads".equals(name);
+    }
+
+    /**
+     * Adds {@code "origin"} ({@code "jvm"}: a native thread of the JVM,
+     * {@code "app"}: created by this program) and {@code "group"}.
+     */
+    private static void addOrigin(JsonObject json, Thread thread) {
+        json.addProperty("origin", thread == null ? null : isJvmThread(thread) ? "jvm" : "app");
+        ThreadGroup group = thread == null ? null : thread.getThreadGroup();
+        json.addProperty("group", group == null ? null : group.getName());
+    }
+
+    /**
      * Returns a page of the threads of the JVM.
      *
      * @param page page, from 1
@@ -187,12 +240,15 @@ final class PanelServer {
      * @param q text in the name, or {@code null}
      * @param state a {@link Thread.State} name, or {@code null} for all
      * @param sort {@code cpu} (default) or {@code name}
-     * @return {@code {"page", "size", "total", "states": {...}, "summary": {...}, "items": [...]}}
+     * @return {@code {"page", "size", "total", "states": {...}, "origins": {"jvm", "app"}, "summary": {...}, "items": [...]}}
      */
     static JsonObject threads(int page, int size, String q, String state, String sort) {
         ThreadMXBean bean = ManagementFactory.getThreadMXBean();
         boolean cpu = bean.isThreadCpuTimeSupported() && bean.isThreadCpuTimeEnabled();
         ThreadInfo[] infos = bean.getThreadInfo(bean.getAllThreadIds(), 0);
+        Map<Long, Thread> alive = liveThreads();
+        int jvmCount = 0;
+        int appCount = 0;
         String needle = q == null || q.isBlank() ? null : q.trim().toLowerCase(Locale.ROOT);
         String wanted = state == null || state.isBlank() ? null : state.trim().toUpperCase(Locale.ROOT);
         Map<String, Integer> states = new LinkedHashMap<>();
@@ -205,6 +261,12 @@ final class PanelServer {
                 continue; // ended meanwhile
             }
             states.merge(info.getThreadState().name(), 1, Integer::sum);
+            Thread thread = alive.get(info.getThreadId());
+            if (isJvmThread(thread)) {
+                jvmCount++;
+            } else if (thread != null) {
+                appCount++;
+            }
             if (wanted != null && !info.getThreadState().name().equals(wanted)) {
                 continue;
             }
@@ -217,6 +279,7 @@ final class PanelServer {
             item.addProperty("state", info.getThreadState().name());
             item.addProperty("daemon", info.isDaemon());
             item.addProperty("priority", info.getPriority());
+            addOrigin(item, thread);
             long time = cpu ? bean.getThreadCpuTime(info.getThreadId()) : -1;
             item.addProperty("cpu_ms", time < 0 ? -1 : time / 1_000_000);
             item.addProperty("blocked_count", info.getBlockedCount());
@@ -240,6 +303,10 @@ final class PanelServer {
         JsonObject stateCounts = new JsonObject();
         states.forEach(stateCounts::addProperty);
         json.add("states", stateCounts);
+        JsonObject origins = new JsonObject();
+        origins.addProperty("jvm", jvmCount);
+        origins.addProperty("app", appCount);
+        json.add("origins", origins);
         json.add("summary", threadSummary());
         json.add("items", list);
         return json;
@@ -263,6 +330,7 @@ final class PanelServer {
         json.addProperty("state", info.getThreadState().name());
         json.addProperty("daemon", info.isDaemon());
         json.addProperty("priority", info.getPriority());
+        addOrigin(json, liveThreads().get(id));
         long time = bean.isThreadCpuTimeSupported() && bean.isThreadCpuTimeEnabled() ? bean.getThreadCpuTime(id) : -1;
         json.addProperty("cpu_ms", time < 0 ? -1 : time / 1_000_000);
         long user = bean.isThreadCpuTimeSupported() && bean.isThreadCpuTimeEnabled() ? bean.getThreadUserTime(id) : -1;

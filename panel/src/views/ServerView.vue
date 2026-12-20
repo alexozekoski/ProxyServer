@@ -10,6 +10,10 @@
     <p v-if="error" class="problem">{{ error }}</p>
 
     <!-- the ports -->
+    <div v-if="!data && !error" class="ports">
+      <SkeletonBlock height="300px" />
+      <SkeletonBlock height="300px" />
+    </div>
     <div class="ports">
       <PanelCard v-for="server in servers" :key="server.kind" :title="`${server.kind === 'https' ? 'HTTPS' : 'HTTP'} port ${server.port}`" :subtitle="serverSubtitle(server)">
         <template #actions>
@@ -91,6 +95,7 @@
 import { computed, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { api, ServerInfo, ServerOverview } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { bytes, clock, countClass, num } from '@/format'

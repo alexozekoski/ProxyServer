@@ -9,6 +9,7 @@
 
     <p v-if="error" class="problem">{{ error }}</p>
 
+    <SkeletonBlock v-if="!data && !error" height="360px" />
     <PanelCard v-if="system" title="Machine and Java" :subtitle="`${system.host ? system.host + ', ' : ''}${system.os} (${system.arch}), ${system.cores} cores`">
       <div class="machine">
         <div class="meters">
@@ -82,6 +83,7 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { api, ServerOverview } from '@/api'
 import { usePolling } from '@/composables/usePolling'
 import { bytes, clock, dateTime, duration, millis, num, shareClass } from '@/format'

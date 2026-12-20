@@ -1,6 +1,6 @@
 <template>
   <div class="stack">
-    <p v-if="!status" class="muted">Loading the routes…</p>
+    <SkeletonBlock v-if="!status" height="320px" />
 
     <template v-else>
       <div class="summary">
@@ -58,6 +58,7 @@
 <script setup lang="ts">
 import { computed, inject, Ref, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import HealthLight from '@/components/ui/HealthLight.vue'
 import RouteSign from '@/components/routes/RouteSign.vue'
 import { Backend, Status } from '@/api'

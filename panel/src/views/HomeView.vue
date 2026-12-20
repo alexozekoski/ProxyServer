@@ -5,7 +5,7 @@
         <SegmentedControl v-model="range" :options="ranges" label="Time range" />
       </template>
 
-      <div class="legend" role="group" aria-label="Show or hide a status class">
+      <div class="legend" :class="{ loading: switching }" role="group" aria-label="Show or hide a status class">
         <button
           v-for="item in legend"
           :key="item.key"
@@ -24,11 +24,12 @@
       </div>
 
       <p v-if="metricsError" class="problem">{{ metricsError }}</p>
-      <TrafficChart v-if="buckets.length" :buckets="buckets" :hidden="hidden" :step="step" />
+      <TrafficChart v-if="buckets.length && !switching" :buckets="buckets" :hidden="hidden" :step="step" />
+      <SkeletonBlock v-else kind="bars" height="300px" :count="30" />
     </PanelCard>
 
     <PanelCard title="HTTP versions" :subtitle="protocolSubtitle">
-      <div class="legend" role="group" aria-label="Show or hide an HTTP version">
+      <div class="legend" :class="{ loading: switching }" role="group" aria-label="Show or hide an HTTP version">
         <button
           v-for="item in protocolLegend"
           :key="item.key"
@@ -45,7 +46,8 @@
           <span class="chip-share">{{ item.share }}</span>
         </button>
       </div>
-      <ProtocolChart v-if="buckets.length" :buckets="buckets" :hidden="hiddenProtocols" :step="step" />
+      <ProtocolChart v-if="buckets.length && !switching" :buckets="buckets" :hidden="hiddenProtocols" :step="step" />
+      <SkeletonBlock v-else kind="bars" height="260px" :count="30" />
     </PanelCard>
 
     <div class="pair">
@@ -56,11 +58,13 @@
             <span><i class="line p95" aria-hidden="true" />95th percentile</span>
           </div>
         </template>
-        <LatencyChart v-if="buckets.length" :buckets="buckets" />
+        <LatencyChart v-if="buckets.length && !switching" :buckets="buckets" />
+        <SkeletonBlock v-else height="220px" />
       </PanelCard>
 
       <PanelCard title="Busiest apps" :subtitle="`Requests in the last ${shownLabel}`">
-        <AppsChart v-if="metrics && Object.keys(metrics.apps).length" :apps="metrics.apps" />
+        <AppsChart v-if="metrics && !switching && Object.keys(metrics.apps).length" :apps="metrics.apps" />
+        <SkeletonBlock v-else-if="!metrics || switching" kind="rows" :count="4" height="156px" />
         <EmptyState v-else title="No requests yet" text="Requests appear here as they reach the proxy." />
       </PanelCard>
     </div>
@@ -79,11 +83,13 @@
           compact
         />
       </div>
+      <SkeletonBlock v-else-if="!status" height="120px" />
       <EmptyState v-else title="No apps" text="Add apps to the settings file to route traffic." />
     </PanelCard>
 
-    <PanelCard v-if="status" title="Since the proxy started" :subtitle="`Up ${duration(status.uptime_ms)}, started ${dateTime(status.started_at)}`">
-      <dl class="facts">
+    <PanelCard title="Since the proxy started" :subtitle="status ? `Up ${duration(status.uptime_ms)}, started ${dateTime(status.started_at)}` : ''">
+      <SkeletonBlock v-if="!status" kind="rows" :count="3" height="120px" />
+      <dl v-else class="facts">
         <div><dt>Requests</dt><dd class="t-info">{{ num(status.total_requests) }}</dd></div>
         <div><dt>WebSockets</dt><dd :class="countClass(status.total_websockets, 't-info')">{{ num(status.total_websockets) }}</dd></div>
         <div><dt>Bad gateway (502)</dt><dd :class="countClass(status.total_bad_gateway)">{{ num(status.total_bad_gateway) }}</dd></div>
@@ -106,6 +112,7 @@ import { computed, inject, onBeforeUnmount, Ref, ref, watch } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import TrafficChart from '@/components/charts/TrafficChart.vue'
 import ProtocolChart from '@/components/charts/ProtocolChart.vue'
 import LatencyChart from '@/components/charts/LatencyChart.vue'
@@ -151,6 +158,18 @@ watch(fresh, value => {
   if (value) metrics.value = value
 }, { immediate: true })
 const metricsError = computed(() => (live.connected.value ? null : pollError.value))
+
+// another range was chosen and its numbers are on the way: the charts show their skeletons,
+// for a moment at least, so a fast answer does not just blink
+const holding = ref(false)
+let holdTimer: number | undefined
+watch(minutes, () => {
+  holding.value = true
+  window.clearTimeout(holdTimer)
+  holdTimer = window.setTimeout(() => (holding.value = false), 350)
+})
+onBeforeUnmount(() => window.clearTimeout(holdTimer))
+const switching = computed(() => holding.value || (!!metrics.value && metrics.value.minutes !== minutes.value))
 
 const shownMinutes = computed(() => metrics.value?.minutes ?? minutes.value)
 // bars: 1 minute for an hour, 5 for 6 hours, 15 for a day
@@ -216,6 +235,12 @@ function backendsOf(names: string[]): Backend[] {
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 14px;
+  transition: opacity 0.15s;
+}
+
+/* the numbers of the previous range, while the new one loads */
+.legend.loading {
+  opacity: 0.45;
 }
 
 .chip {

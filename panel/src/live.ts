@@ -11,7 +11,7 @@
  * While the tab is hidden the server only pings. When the login ends the
  * server sends {"type":"expired"} and the panel goes back to the login.
  */
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { Metrics, Status } from './api'
 import { session } from './session'
 
@@ -157,7 +157,7 @@ function merge(base: Metrics, tail: Metrics): Metrics {
 }
 
 /** Closes a connection that went quiet and pings the server. */
-function watch() {
+function checkSilence() {
   const now = Date.now()
   if (socket && socket.readyState === WebSocket.OPEN) {
     if (now - lastMessage > (visible() ? SILENCE_VISIBLE : SILENCE_HIDDEN)) {
@@ -201,7 +201,7 @@ function start() {
   attempts = 0
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('online', onOnline)
-  watchTimer = window.setInterval(watch, 4000)
+  watchTimer = window.setInterval(checkSilence, 4000)
   open()
 }
 
@@ -222,6 +222,17 @@ function stop() {
   metrics.value = null
   metricsMinutes.value = 0
 }
+
+// after a reload the panel opens before the server confirms the login: connect when it does
+watch(
+  () => session.authenticated,
+  authenticated => {
+    if (authenticated && wanted && !socket) {
+      attempts = 0
+      open()
+    }
+  }
+)
 
 /** The range of metrics the screen shows, in minutes; 0 when it shows none. */
 function setMinutes(value: number) {

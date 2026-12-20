@@ -10,20 +10,10 @@
           </svg>
         </button>
         <h1>{{ title }}</h1>
-        <div class="live" :class="{ down: error, polling: !error && !connected && !settling }" :title="error || (connected ? 'Live: the proxy sends these numbers every 2 seconds' : 'Reconnecting; updated every 5 seconds meanwhile')">
+        <!-- only when something is wrong: the numbers are on the screens -->
+        <div v-if="error" class="down" :title="error">
           <span class="dot" aria-hidden="true" />
-          <span v-if="error">Proxy not answering</span>
-          <span v-else-if="status">
-            <template v-if="connected || !settling">
-              <span class="mode">{{ connected ? 'Live' : 'Every 5 s' }}</span>
-              <span class="sep" aria-hidden="true" />
-            </template>
-            <strong>{{ num(status.active_exchanges) }}</strong> in progress
-            <span class="sep" aria-hidden="true" />
-            <strong>{{ num(status.open_client_connections) }}</strong> open connections
-            <span class="sep" aria-hidden="true" />
-            up {{ duration(status.uptime_ms) }}
-          </span>
+          <span>Proxy not answering</span>
         </div>
         <div class="user">
           <span class="who">{{ session.username }}</span>
@@ -47,7 +37,6 @@ import { api, Status } from '@/api'
 import { session } from '@/session'
 import { live } from '@/live'
 import { usePolling } from '@/composables/usePolling'
-import { duration, num } from '@/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -58,9 +47,6 @@ const title = computed(() => String(route.meta.title || ''))
 live.start()
 onBeforeUnmount(() => live.stop())
 const connected = live.connected
-// the first seconds: the WebSocket is still opening, no need to say it is not there
-const settling = ref(true)
-window.setTimeout(() => (settling.value = false), 3000)
 const polling = computed(() => !connected.value)
 const { data: polled, error: pollError, refresh } = usePolling<Status>(() => api.status(), 5000, polling)
 watch(polling, on => {
@@ -121,56 +107,19 @@ async function signOut() {
   padding: 0 8px;
 }
 
-.live {
+.down {
   display: flex;
   align-items: center;
   gap: 10px;
   font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.live strong {
-  color: var(--info-text);
-  font-weight: 700;
-}
-
-.live .mode {
-  font-weight: 600;
-  color: var(--ok-text);
-}
-
-.live.polling .mode {
-  color: var(--warn-text);
-}
-
-.live.down {
   color: var(--bad-text);
   font-weight: 600;
-}
-
-.live .sep {
-  display: inline-block;
-  vertical-align: -2px;
-  width: 1px;
-  height: 14px;
-  margin: 0 8px;
-  background: var(--line-strong);
 }
 
 .dot {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 0 4px rgba(46, 156, 106, 0.18);
-}
-
-.live.polling .dot {
-  background: var(--warn);
-  box-shadow: 0 0 0 4px rgba(217, 142, 28, 0.2);
-}
-
-.live.down .dot {
   background: var(--bad);
   box-shadow: 0 0 0 4px rgba(207, 63, 63, 0.18);
 }
@@ -188,18 +137,13 @@ async function signOut() {
 
 .content {
   padding: 28px;
-  max-width: 1480px;
+  /* the cards use the whole width of the window */
   width: 100%;
+  min-width: 0;
 }
 
 .scrim {
   display: none;
-}
-
-@media (max-width: 1100px) {
-  .live {
-    display: none;
-  }
 }
 
 @media (max-width: 860px) {

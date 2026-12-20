@@ -120,7 +120,7 @@ public final class PanelApi {
         routes.addCallback("/index.html", "GET", (client, request, response) -> panel.page(request, response, "index.html"));
         routes.addCallback("/favicon.ico", "GET", (client, request, response) -> panel.page(request, response, "favicon.ico"));
         routes.addCallback("/favicon.svg", "GET", (client, request, response) -> panel.page(request, response, "favicon.svg"));
-        for (String folder : new String[]{"js", "css", "fonts", "img", "media"}) {
+        for (String folder : new String[]{"js", "css", "fonts", "img", "media", "flags"}) { // flags: the country flags by the IPs
             routes.addCallback("/" + folder + "/*", "GET", (client, request, response) -> panel.page(request, response,
                     request.getPath().substring(1)));
         }

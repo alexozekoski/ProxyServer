@@ -462,6 +462,10 @@ export interface ThreadItem {
   blocked_count: number
   waited_count: number
   lock: string | null
+  /** jvm: a native thread, created by the JVM itself; app: created by Star (null: it ended meanwhile). */
+  origin?: 'jvm' | 'app' | null
+  /** Its thread group: system, InnocuousThreadGroup, CarrierThreads, main, VirtualThreads... */
+  group?: string | null
 }
 
 export interface ThreadsPage {
@@ -470,6 +474,8 @@ export interface ThreadsPage {
   total: number
   cpu_time: boolean
   states: Record<string, number>
+  /** How many threads are native (of the JVM) and how many are Star's. */
+  origins?: { jvm: number; app: number }
   summary: ThreadSummary
   items: ThreadItem[]
 }

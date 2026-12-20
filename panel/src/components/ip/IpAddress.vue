@@ -1,6 +1,7 @@
 <template>
   <button type="button" class="ip-link" :title="hint" @click.stop="ipMap.show(ip)" @keydown.enter.stop>
-    <span v-if="place && place.country_code" class="cc" aria-hidden="true">{{ place.country_code }}</span>
+    <img v-if="flag" class="flag" :src="flag" :alt="place?.country || place?.country_code || ''" width="18" height="12" />
+    <span v-else-if="place && place.country_code" class="cc" aria-hidden="true">{{ place.country_code }}</span>
     <span class="mono">{{ ip }}</span>
   </button>
 </template>
@@ -9,8 +10,11 @@
 import { computed } from 'vue'
 import { Place } from '@/api'
 import { ipMap } from '@/ipMap'
+import { flagUrl } from './flags'
 
 const props = defineProps<{ ip: string; place?: Place | null }>()
+
+const flag = computed(() => flagUrl(props.place?.country_code))
 
 const hint = computed(() => {
   const where = props.place ? [props.place.city, props.place.country].filter(Boolean).join(', ') : ''
@@ -47,6 +51,16 @@ const hint = computed(() => {
 .ip-link:focus-visible {
   outline: none;
   box-shadow: var(--focus);
+}
+
+.flag {
+  flex: none;
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+  /* a white flag stays visible on the white table */
+  box-shadow: 0 0 0 1px rgba(22, 32, 58, 0.18);
+  object-fit: cover;
 }
 
 .cc {

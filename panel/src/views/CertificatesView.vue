@@ -1,6 +1,6 @@
 <template>
   <div class="stack">
-    <p v-if="!status" class="muted">Loading the certificates…</p>
+    <SkeletonBlock v-if="!status" height="220px" />
     <PanelCard v-else-if="status.certificates.length === 0" title="No HTTPS">
       <EmptyState
         title="No app has HTTPS"
@@ -39,6 +39,7 @@
 import { inject, Ref, ref } from 'vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { Status } from '@/api'
 import { dateTime } from '@/format'
 

@@ -75,7 +75,7 @@
     After NetBeans builds dist/ProxyServer.jar and copies the dependencies
     to dist/lib (HttpServer.jar, Scheduler.jar, gson), this puts the project
     classes and every jar of dist/lib into dist/ProxyServer.jar (compressed),
-    then removes dist/lib. Run it with: java -jar dist/ProxyServer.jar proxy.json
+    then removes dist/lib. Run it with: java -jar dist/ProxyServer.jar (it reads dist/env.json)
     -->
     <target name="-post-jar" depends="-proxyserver-single-jar,-proxyserver-dist-gitignore,-proxyserver-dist-config,-proxyserver-panel"/>
 
@@ -103,27 +103,44 @@
         <delete dir="${dist.dir}/lib" quiet="true"/>
         <delete file="${dist.dir}/README.TXT" quiet="true"/>
         <echo level="info">Single compressed jar: ${dist.jar}</echo>
-        <echo level="info">Run: java -jar "${dist.jar}" proxy.json</echo>
+        <echo level="info">Run: java -jar "${dist.jar}" (settings: ${dist.dir}/env.json)</echo>
     </target>
     <!--
-    Config of the server in dist: dist/proxy.json is the settings file the
+    Config of the server in dist: dist/env.json is the settings file the
     proxy runs with on the server (java -jar ProxyServer.jar finds it next to
     the jar). dist/.gitignore keeps it out of git: each server has its own,
-    with its passwords and backends. dist/proxy.json is created from the
-    template ./proxy.json only when it does not exist, so a config is never
-    overwritten by a build.
+    with its passwords and backends. dist/env.json is created from the
+    template ./env.example.json only when it does not exist, so a config is
+    never overwritten by a build. A dist/proxy.json (the name of older
+    versions) is renamed to dist/env.json.
     -->
     <target name="-proxyserver-dist-gitignore">
-        <echo file="${dist.dir}/.gitignore" encoding="UTF-8" message="# Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.&#10;proxy.json&#10;# Files the program writes when it runs from here (terminal output, request logs).&#10;logs/&#10;"/>
+        <echo file="${dist.dir}/.gitignore" encoding="UTF-8" message="# Config of the server where the proxy runs (passwords, backends): each server keeps its own, never committed.&#10;env.json&#10;proxy.json&#10;# Files the program writes when it runs from here (terminal output, request logs).&#10;logs/&#10;"/>
     </target>
 
     <target name="-proxyserver-check-config">
-        <available file="${dist.dir}/proxy.json" property="proxyserver.config.exists"/>
+        <condition property="proxyserver.config.legacy">
+            <and>
+                <not><available file="${dist.dir}/env.json"/></not>
+                <available file="${dist.dir}/proxy.json"/>
+            </and>
+        </condition>
+        <condition property="proxyserver.config.missing">
+            <and>
+                <not><available file="${dist.dir}/env.json"/></not>
+                <not><available file="${dist.dir}/proxy.json"/></not>
+            </and>
+        </condition>
     </target>
 
-    <target name="-proxyserver-dist-config" depends="-proxyserver-check-config" unless="proxyserver.config.exists">
-        <copy file="proxy.example.json" tofile="${dist.dir}/proxy.json"/>
-        <echo level="info">Server config created from the template: ${dist.dir}/proxy.json (ignored by git)</echo>
+    <target name="-proxyserver-dist-config-legacy" depends="-proxyserver-check-config" if="proxyserver.config.legacy">
+        <move file="${dist.dir}/proxy.json" tofile="${dist.dir}/env.json"/>
+        <echo level="info">Server config renamed: ${dist.dir}/proxy.json is now ${dist.dir}/env.json</echo>
+    </target>
+
+    <target name="-proxyserver-dist-config" depends="-proxyserver-dist-config-legacy" if="proxyserver.config.missing">
+        <copy file="env.example.json" tofile="${dist.dir}/env.json"/>
+        <echo level="info">Server config created from the template: ${dist.dir}/env.json (ignored by git)</echo>
     </target>
     <!--
     The panel (panel/, Vue CLI): npm run build when panel/node_modules exists

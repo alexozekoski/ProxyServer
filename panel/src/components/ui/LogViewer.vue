@@ -2,14 +2,18 @@
   <div class="viewer">
     <div class="viewer-tools">
       <input v-model="search" class="input grow" type="search" placeholder="Show only lines that contain…" aria-label="Filter lines" />
-      <label v-if="followable" class="auto" title="Load the new lines every 2 seconds and stay at the end">
-        <input v-model="follow" type="checkbox" /><span>Follow</span>
-      </label>
-      <button class="btn" type="button" @click="load">Refresh</button>
+      <button v-if="!followable" class="btn" type="button" @click="ask">Refresh</button>
     </div>
     <p v-if="error" class="problem">{{ error }}</p>
-    <pre ref="box" class="lines" :style="{ height }"><code v-for="(line, i) in data?.lines || []" :key="i" :class="lineClass(line)"><span v-for="(part, j) in parts(line)" :key="j" :class="part.c" :role="part.ip ? 'button' : undefined" :tabindex="part.ip ? 0 : undefined" :title="part.ip ? 'Show where this IP is on the map' : undefined" @click="part.ip && ipMap.show(part.t)" @keydown.enter="part.ip && ipMap.show(part.t)">{{ part.t }}</span>
-</code><span v-if="data && data.lines.length === 0" class="empty-lines">{{ search ? 'No line contains this text.' : 'No lines yet.' }}</span></pre>
+    <div class="lines-wrap" :class="{ busy: asked && data }">
+    <pre ref="box" class="lines" :style="{ height }" @scroll="onScroll"><code v-for="(line, i) in data?.lines || []" :key="i" :class="lineClass(line)"><span v-for="(part, j) in parts(line)" :key="j" :class="part.c" :role="part.ip ? 'button' : undefined" :tabindex="part.ip ? 0 : undefined" :title="part.ip ? 'Show where this IP is on the map' : undefined" @click="part.ip && ipMap.show(part.t)" @keydown.enter="part.ip && ipMap.show(part.t)">{{ part.t }}</span>
+</code><span v-if="!data && !error" class="empty-lines"><span class="spin" aria-hidden="true" /> Loading the lines…</span><span v-if="data && data.lines.length === 0" class="empty-lines">{{ search ? 'No line contains this text.' : 'No lines yet.' }}</span></pre>
+    <!-- scrolled up (or on an older page): the new lines wait until this is clicked -->
+    <button v-if="followable && !follow" class="resume" type="button" @click="resume">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v13M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      Follow new lines
+    </button>
+    </div>
     <div v-if="data" class="viewer-foot">
       <span class="muted small">{{ num(data.total) }} lines{{ search ? ' match' : '' }}</span>
       <div v-if="data.pages > 1" class="pages">
@@ -31,37 +35,56 @@ const props = withDefaults(
   defineProps<{
     name: string
     load: (name: string, page: number, size: number, q?: string) => Promise<LogLines>
+    /** the file of today: it follows its end (the new lines every 2 seconds) until the user scrolls up */
     followable?: boolean
-    following?: boolean
     height?: string
     size?: number
   }>(),
-  { followable: false, following: false, height: '60vh', size: 300 }
+  { followable: false, height: '60vh', size: 300 }
 )
 
 const data = ref<LogLines | null>(null)
 const error = ref<string | null>(null)
 const page = ref(1)
 const search = ref('')
-const follow = ref(props.followable && props.following)
+const follow = ref(props.followable)
 const box = ref<HTMLElement | null>(null)
+// a load the user asked for (another file, page or search): the lines show that they are loading
+const asked = ref(false)
 let busy = false
+let again = false
 
 async function load() {
-  if (!props.name || busy) return
+  if (!props.name) return
+  if (busy) {
+    again = asked.value // the answer on the way is for the old question: ask once more after it
+    return
+  }
   busy = true
   try {
     data.value = await props.load(props.name, page.value, props.size, search.value.trim() || undefined)
     error.value = null
     if (follow.value && page.value === 1) {
       await nextTick()
-      if (box.value) box.value.scrollTop = box.value.scrollHeight
+      toEnd()
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     busy = false
+    if (again) {
+      again = false
+      load()
+    } else {
+      asked.value = false
+    }
   }
+}
+
+/** A load the user asked for. */
+function ask() {
+  asked.value = true
+  load()
 }
 
 watch(
@@ -70,7 +93,7 @@ watch(
     page.value = 1
     search.value = ''
     data.value = null
-    load()
+    ask()
   },
   { immediate: true }
 )
@@ -80,16 +103,46 @@ watch(search, () => {
   window.clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => {
     if (page.value !== 1) page.value = 1
-    else load()
+    else ask()
   }, 300)
 })
-watch(page, () => load())
-watch(follow, on => {
-  if (on) {
-    page.value = 1
+watch(page, value => {
+  if (value !== 1) follow.value = false // an older page: no following
+  ask()
+})
+
+/** Distance from the end, in pixels, that still counts as "at the end". */
+const AT_END = 24
+
+function atEnd(): boolean {
+  const el = box.value
+  return !el || el.scrollHeight - el.scrollTop - el.clientHeight <= AT_END
+}
+
+function toEnd() {
+  if (box.value) box.value.scrollTop = box.value.scrollHeight
+}
+
+/** Scrolling up stops the following; scrolling back to the end of page 1 starts it again. */
+function onScroll() {
+  if (!props.followable) return
+  if (follow.value && !atEnd()) {
+    follow.value = false
+  } else if (!follow.value && page.value === 1 && atEnd()) {
+    follow.value = true
     load()
   }
-})
+}
+
+function resume() {
+  follow.value = true
+  if (page.value !== 1) {
+    page.value = 1 // its watcher loads
+  } else {
+    load()
+  }
+  toEnd()
+}
 
 // following: the end of the file every 2 seconds, while the tab is visible
 const timer = window.setInterval(() => {
@@ -188,6 +241,38 @@ defineExpose({ load })
 .problem {
   color: var(--bad-text);
   font-size: var(--text-sm);
+}
+
+.lines-wrap {
+  position: relative;
+}
+
+.resume {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: #2f78d6;
+  color: #ffffff;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.resume:hover {
+  background: #1d5fc0;
+}
+
+.resume:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
 }
 
 .lines {

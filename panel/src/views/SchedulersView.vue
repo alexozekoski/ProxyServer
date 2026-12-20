@@ -93,8 +93,9 @@
         </dl>
       </article>
     </div>
+    <SkeletonBlock v-if="!data && !error" height="260px" />
     <EmptyState
-      v-if="filtered.length === 0"
+      v-if="data && filtered.length === 0"
       :title="view === 'alive' ? 'No running schedulers match' : 'No finished schedulers yet'"
       :text="view === 'finished' ? `The panel keeps the last ${data?.finished_kept ?? 50} schedulers that finished.` : undefined"
     />
@@ -104,6 +105,7 @@
 
     <SideDrawer :open="selectedId !== null" :title="detail?.name || 'Scheduler'" :subtitle="detailSubtitle" width="760px" @close="close">
       <p v-if="detailError" class="problem">{{ detailError }}</p>
+      <p v-else-if="!detail" class="drawer-loading"><span class="spin" aria-hidden="true" /> Loading the scheduler…</p>
       <template v-if="detail">
         <div class="tiles">
           <div><span>State</span><strong :class="detail.alive && busyIn(detail) > 0 ? 't-info' : 't-muted'">{{ detail.alive ? (busyIn(detail) > 0 ? 'Busy' : 'Idle') : 'Finished' }}</strong></div>
@@ -174,6 +176,7 @@ import PanelCard from '@/components/ui/PanelCard.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import SideDrawer from '@/components/ui/SideDrawer.vue'
 import { api, SchedulerDetail, Schedulers, SchedulerSummary } from '@/api'
 import { usePolling } from '@/composables/usePolling'

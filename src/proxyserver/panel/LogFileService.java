@@ -14,8 +14,9 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Writes the requests of the proxy to daily log files, when
- * {@code log_files.enabled} is {@code true} in the settings file:
+ * Writes the requests of the proxy to daily log files, unless
+ * {@code log_files.enabled} is {@code false} in the settings file (on by
+ * default; the terminal gets no line per request):
  *
  * <pre>{@code
  * "log_files": {"enabled": true, "folder": "logs", "keep_days": 30}
@@ -52,7 +53,7 @@ public final class LogFileService extends Service<Void> implements DailyLog {
 
     private final Path configFile;
 
-    private volatile boolean enabled = false;
+    private volatile boolean enabled = true;
 
     private volatile Path folder;
 
@@ -171,7 +172,7 @@ public final class LogFileService extends Service<Void> implements DailyLog {
         try {
             configModified = Files.exists(configFile) ? Files.getLastModifiedTime(configFile).toMillis() : -1;
             DailyFiles.Settings settings = DailyFiles.readSettings(configFile, KEY,
-                    new DailyFiles.Settings(false, DEFAULT_FOLDER, DEFAULT_KEEP_DAYS, null));
+                    new DailyFiles.Settings(true, DEFAULT_FOLDER, DEFAULT_KEEP_DAYS, null));
             boolean moved = !settings.folder.equals(folder) || settings.enabled != enabled;
             enabled = settings.enabled;
             folder = settings.folder;
