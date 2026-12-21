@@ -189,6 +189,14 @@ public final class PanelLive extends Service<Void> {
             public void onClose() {
                 pages.remove(page);
             }
+
+            @Override
+            public void onError(Exception ex) {
+                if (!(ex instanceof IOException)) {
+                    ex.printStackTrace(); // a bug, not a page that went away
+                }
+                // a lost connection (closed tab, computer asleep, network gone) just ends the page
+            }
         });
         ws.sendHeader();
         ws.setTimeout(READ_TIMEOUT);
